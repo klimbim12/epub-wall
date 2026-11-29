@@ -24,6 +24,7 @@ button{font:inherit;cursor:pointer}
 .top p{margin:6px 0 0;opacity:.85}
 .tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .search{height:44px;border-radius:22px;border:0;padding:0 18px;font-size:16px;width:min(260px,70vw);background:rgba(255,255,255,.95);color:#17193a}
+.chip.gbtn{border:0;height:44px;padding:0 16px;font-size:14px;background:#fff;color:#2f4bd8;font-weight:700;cursor:pointer}
 .chip{font-size:13px;padding:6px 12px;border-radius:99px;background:rgba(255,255,255,.16);color:var(--on);white-space:nowrap}
 .wall{max-width:1320px;margin:0 auto;padding:18px max(5vw,16px) 120px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(190px,42vw),1fr));gap:clamp(14px,2vw,22px);align-items:start}
 .card{position:relative;background:var(--card);border-radius:14px;box-shadow:0 2px 0 rgba(0,0,0,.08),0 10px 24px rgba(10,20,80,.22);overflow:hidden;cursor:pointer;transition:transform .18s}
@@ -115,6 +116,7 @@ button{font:inherit;cursor:pointer}
   </div>
   <div class="tools">
     <input id="q" class="search" type="search" placeholder="제목·지은이 찾기" aria-label="책 찾기">
+    <button id="gbtn" class="chip gbtn" hidden>드라이브에서 가져오기</button>
     <span id="status" class="chip">불러오는 중…</span>
   </div>
 </header>
@@ -264,8 +266,8 @@ function clean(id, v){
   return { id, title: String(v.title || '제목 없음').slice(0, 200), author: String(v.author || '').slice(0, 120), coverId: ok(v.coverId) ? v.coverId : null,
     chunks: Array.isArray(v.chunks) ? v.chunks.filter(ok) : [], size: Number(v.size) || 0, added: Number(v.added) || 0, color: COLORS.includes(v.color) ? v.color : COLORS[0] };
 }
-const canEdit = () => mode === 'local' || !!assets;
-function coverSrc(b){ if (b.coverId) return '/_blob/' + b.coverId; if (b.coverBlob){ if (!coverUrls.has(b.id)) coverUrls.set(b.id, URL.createObjectURL(b.coverBlob)); return coverUrls.get(b.id); } return null; }
+const canEdit = () => mode === 'local' || mode === 'drive' || !!assets;
+function coverSrc(b){ if (b.coverFile){ if (coverUrls.has(b.id)) return coverUrls.get(b.id); loadCover(b); return null; } if (b.coverId) return '/_blob/' + b.coverId; if (b.coverBlob){ if (!coverUrls.has(b.id)) coverUrls.set(b.id, URL.createObjectURL(b.coverBlob)); return coverUrls.get(b.id); } return null; }
 const pctOf = id => Math.round((prog[id] || ls.get('ew:p:' + id) || {}).pct || 0);
 
 function renderWall(){
@@ -277,7 +279,8 @@ function renderWall(){
       <div class="meta"><h3>${esc(b.title)}</h3><p>${esc(b.author || '지은이 모름')}</p>
       <div class="bar"><i style="width:${p}%"></i></div><div class="row"><span>${p ? (p >= 99 ? '다 읽음' : p + '% 읽음') : '아직 안 읽음'}</span><span>${fmtSize(b.size)}</span></div></div>
       ${canEdit() ? `<button class="del" data-del="${esc(b.id)}" aria-label="${esc(b.title)} 떼어 내기">×</button>` : ''}</article>`; }).join('');
-  if (!books.length && !pending.length && mode !== 'loading') h = `<div class="empty">
+  if (mode === 'drive-out') h = `<div class="empty"><h2>구글 드라이브로 책장 열기</h2><p>책은 내 구글 드라이브의 'EPUB 담벼락' 폴더에 보관돼요.<br>로그인하면 어느 기기에서든 같은 책장이 보여요.</p><button class="btn" id="gsign">구글로 로그인</button></div>`;
+  else if (!books.length && !pending.length && mode !== 'loading') h = `<div class="empty">
     <svg viewBox="0 0 340 200" aria-hidden="true"><ellipse cx="170" cy="186" rx="130" ry="10" fill="rgba(0,0,0,.18)"/>
     <path d="M170 40 C130 22 70 22 30 34 V178 C70 166 130 166 170 182Z" fill="#fff"/><path d="M170 40 C210 22 270 22 310 34 V178 C270 166 210 166 170 182Z" fill="#f1f2fb"/>
     <path d="M170 40 V182" stroke="#d6d8ee" stroke-width="3"/>
@@ -289,10 +292,11 @@ function renderWall(){
   else if (!list.length && !pending.length && books.length) h = `<div class="empty"><h2>찾는 책이 없어요</h2><p>다른 낱말로 찾아보세요.</p></div>`;
   $('#wall').innerHTML = h;
   $('#fab').hidden = !canEdit();
+  $('#gbtn').hidden = mode !== 'drive';
   $('#sub').textContent = books.length ? `책 ${books.length}권이 붙어 있어요 · 카드를 누르면 책장을 넘기며 읽어요` : 'EPUB 파일을 하나씩 붙여 두고, 어떤 기기에서든 책장을 넘기며 읽어요.';
 }
 function setStatus(){
-  $('#status').textContent = mode === 'cloud' ? (assets ? '☁ 어느 기기에서나 같은 책장' : '읽기 전용 책장') : mode === 'local' ? '이 브라우저에만 저장돼요' : '불러오는 중…';
+  $('#status').textContent = mode === 'cloud' ? (assets ? '☁ 어느 기기에서나 같은 책장' : '읽기 전용 책장') : mode === 'drive' ? '구글 드라이브에 보관 중' : mode === 'drive-out' ? '로그인이 필요해요' : mode === 'local' ? '이 브라우저에만 저장돼요' : '불러오는 중…';
 }
 
 async function addFiles(files){
@@ -301,6 +305,7 @@ async function addFiles(files){
     if (!/\.epub$/i.test(f.name) && f.type !== 'application/epub+zip'){ toast(`${f.name}: EPUB 파일만 붙일 수 있어요`); continue; }
     const tmp = { name: f.name, step: '책 읽는 중' }; pending.push(tmp); renderWall();
     try {
+      if (mode === 'drive'){ await driveAdd(await f.arrayBuffer(), f.name, tmp); pending = pending.filter(x => x !== tmp); continue; }
       const buf = await f.arrayBuffer(), info = await openEpub(buf);
       const id = 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
       const color = COLORS[Math.floor(Math.random() * COLORS.length)];
@@ -324,10 +329,12 @@ async function addFiles(files){
     } catch (e) { toast(`${f.name}: ${errMsg(e)}`); }
     pending = pending.filter(x => x !== tmp); renderWall();
   }
+  if (mode === 'drive') try { await driveList(); } catch (e) { toast(errMsg(e)); }
 }
 
 async function getBytes(b){
   try { const c = await idb.get('files', b.id); if (c) return c; } catch {}
+  if (mode === 'drive'){ const buf = await (await gfetch(`files/${b.id}?alt=media`)).arrayBuffer(); try { await idb.put('files', b.id, buf); } catch {} return buf; }
   if (!b.chunks.length) throw new Error('이 기기에서 책 파일을 찾지 못했어요');
   const parts = [];
   for (const cid of b.chunks){ const r = await fetch('/_blob/' + cid); if (!r.ok) throw new Error('책 파일을 받지 못했어요'); parts.push(fromB64(await r.text())); }
@@ -337,11 +344,12 @@ async function getBytes(b){
 }
 
 let delId = null;
-function askDelete(id){ const b = books.find(x => x.id === id); if (!b) return; delId = id; $('#mb').textContent = `「${b.title}」 파일과 읽던 위치가 함께 지워져요.`; $('#modal').classList.add('on'); $('#mNo').focus(); }
+function askDelete(id){ const b = books.find(x => x.id === id); if (!b) return; delId = id; $('#mb').textContent = mode === 'drive' ? `「${b.title}」 파일이 구글 드라이브 휴지통으로 가요.` : `「${b.title}」 파일과 읽던 위치가 함께 지워져요.`; $('#modal').classList.add('on'); $('#mNo').focus(); }
 async function doDelete(){
   const b = books.find(x => x.id === delId); $('#modal').classList.remove('on'); if (!b) return;
   try {
-    if (mode === 'cloud'){ await db.collection('books').doc(b.id).delete(); for (const a of [b.coverId, ...b.chunks].filter(Boolean)) try { await assets.delete(a); } catch {} }
+    if (mode === 'drive'){ for (const fid of [b.id, b.coverFile].filter(Boolean)) await gfetch(`files/${fid}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }); books = books.filter(x => x !== b); delete G.progData[b.id]; }
+    else if (mode === 'cloud'){ await db.collection('books').doc(b.id).delete(); for (const a of [b.coverId, ...b.chunks].filter(Boolean)) try { await assets.delete(a); } catch {} }
     else { await idb.del('meta', b.id); books = books.filter(x => x !== b); }
     try { await idb.del('files', b.id); } catch {}
     renderWall(); toast('담벼락에서 뗐어요');
@@ -620,6 +628,7 @@ function saveProg(p){
   clearTimeout(saveT); saveT = setTimeout(() => writeProg(id, p), 1500);
 }
 async function writeProg(id, p){
+  if (mode === 'drive'){ if (!p) return; G.progData[id] = p; if (saving){ again = [id, p]; return; } saving = true; try { await driveWriteProg(); } catch {} saving = false; if (again){ const a = again; again = null; writeProg(...a); } return; }
   if (!db || !uid) return;
   if (saving){ again = [id, p]; return; }
   saving = true;
@@ -649,11 +658,16 @@ function closePanels(){ $('#toc').classList.remove('on'); $('#set').classList.re
 /* ---------- 이벤트 ---------- */
 $('#wall').addEventListener('click', e => {
   const d = e.target.closest('[data-del]'); if (d){ e.stopPropagation(); return askDelete(d.dataset.del); }
-  if (e.target.closest('#pick')) return $('#file').click();
+  if (e.target.closest('#pick')) return $('#fab').click();
+  if (e.target.closest('#gsign')) return driveSignIn();
   const c = e.target.closest('.card[data-id]'); if (c) openBook(c.dataset.id);
 });
 $('#wall').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.card[data-id]')) openBook(e.target.dataset.id); });
-$('#fab').onclick = () => $('#file').click();
+$('#fab').onclick = () => {
+  if (mode === 'drive' && !(G.tok && Date.now() < G.exp - 120000)){ gToken().then(() => toast('다시 로그인했어요. + 를 한 번 더 눌러 주세요')).catch(e => toast(errMsg(e))); return; }
+  $('#file').click();
+};
+$('#gbtn').onclick = pickFromDrive;
 $('#file').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
 $('#q').oninput = e => { query = e.target.value.trim().toLowerCase(); renderWall(); };
 $('#mNo').onclick = () => $('#modal').classList.remove('on');
@@ -711,6 +725,126 @@ addEventListener('keydown', e => {
 let rsT; const ro = new ResizeObserver(() => { if (!B) return; clearTimeout(rsT); rsT = setTimeout(() => relayout(), 150); });
 ro.observe(vp);
 
+/* ---------- 구글 드라이브 책장 (GitHub 버전) ---------- */
+// 구글 클라우드에서 만든 값을 넣으면 드라이브 모드가 켜져요. 세 값 모두 공개돼도 되는 값이에요.
+const GCFG = { clientId: '', apiKey: '', appId: '' };
+const G = { tok: null, exp: 0, client: null, folder: null, progId: null, progData: {}, ready: null };
+const DRV = 'https://www.googleapis.com/drive/v3/';
+const loadScript = src => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.async = true; s.onload = res; s.onerror = () => rej(new Error('구글 도구를 불러오지 못했어요')); document.head.appendChild(s); });
+function gInit(){
+  return G.ready || (G.ready = loadScript('https://accounts.google.com/gsi/client').then(() => {
+    G.client = google.accounts.oauth2.initTokenClient({ client_id: GCFG.clientId, scope: 'https://www.googleapis.com/auth/drive.file', callback: () => {} });
+  }));
+}
+// 로그인 창은 버튼을 누른 직후에만 열 수 있어요
+function gToken(){
+  if (G.tok && Date.now() < G.exp - 60000) return Promise.resolve(G.tok);
+  return new Promise((res, rej) => {
+    if (!G.client) return rej(new Error('구글 로그인이 준비되지 않았어요'));
+    G.client.callback = r => { if (r.error) return rej(new Error('구글 로그인을 마치지 못했어요')); G.tok = r.access_token; G.exp = Date.now() + (Number(r.expires_in) || 3600) * 1000; ls.set('ew:gsigned', true); res(G.tok); };
+    G.client.error_callback = () => rej(new Error('로그인 창이 닫혔어요'));
+    G.client.requestAccessToken({ prompt: ls.get('ew:gsigned') ? '' : 'consent' });
+  });
+}
+async function gfetch(url, opt = {}){
+  if (!G.tok || Date.now() > G.exp - 60000) throw Object.assign(new Error('로그인이 끝났어요. 다시 로그인해 주세요'), { relogin: true });
+  const r = await fetch(url.startsWith('http') ? url : DRV + url, { ...opt, headers: { ...(opt.headers || {}), Authorization: 'Bearer ' + G.tok } });
+  if (r.status === 401){ G.tok = null; driveSignedOut(); throw new Error('로그인이 끝났어요. 다시 로그인해 주세요'); }
+  if (!r.ok) throw new Error('드라이브 오류 (' + r.status + ')');
+  return r;
+}
+const q = s => encodeURIComponent(s);
+async function gFolder(){
+  const r = await (await gfetch(`files?q=${q("mimeType='application/vnd.google-apps.folder' and trashed=false and appProperties has { key='ew' and value='root' }")}&fields=files(id)&spaces=drive`)).json();
+  if (r.files && r.files[0]) return r.files[0].id;
+  const c = await (await gfetch('files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'EPUB 담벼락', mimeType: 'application/vnd.google-apps.folder', appProperties: { ew: 'root' } }) })).json();
+  return c.id;
+}
+// 큰 파일도 올라가도록 이어 올리기 방식 사용
+async function gUpload(blob, meta, onProg, fileId){
+  const r = await gfetch(`https://www.googleapis.com/upload/drive/v3/files${fileId ? '/' + fileId : ''}?uploadType=resumable&fields=id`, {
+    method: fileId ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': blob.type || 'application/octet-stream' }, body: JSON.stringify(meta || {}) });
+  const loc = r.headers.get('Location'); if (!loc) throw new Error('드라이브에 올리기를 시작하지 못했어요');
+  return new Promise((res, rej) => {
+    const x = new XMLHttpRequest(); x.open('PUT', loc);
+    x.upload.onprogress = e => { if (onProg && e.lengthComputable) onProg(e.loaded / e.total); };
+    x.onload = () => x.status < 300 ? res(JSON.parse(x.responseText || '{}').id) : rej(new Error('드라이브에 올리지 못했어요 (' + x.status + ')'));
+    x.onerror = () => rej(new Error('드라이브에 올리는 중 연결이 끊겼어요'));
+    x.send(blob);
+  });
+}
+function bookMeta(info, name){ return { t: (info.title || name.replace(/\.epub$/i, '')).slice(0, 200), a: (info.author || '').slice(0, 120), col: COLORS[Math.floor(Math.random() * COLORS.length)] }; }
+async function driveList(){
+  const r = await (await gfetch(`files?q=${q(`'${G.folder}' in parents and trashed=false`)}&fields=files(id,name,size,description,createdTime,appProperties)&pageSize=1000&spaces=drive`)).json();
+  const fs = r.files || [];
+  const p = fs.find(f => f.appProperties?.kind === 'prog'); G.progId = p ? p.id : null;
+  if (p){ try { G.progData = await (await gfetch(`files/${p.id}?alt=media`)).json() || {}; } catch { G.progData = {}; } }
+  for (const [k, v] of Object.entries(G.progData)) if (!B || B.id !== k) prog[k] = { ch: Number(v.ch) || 0, frac: Number(v.frac) || 0, pct: Number(v.pct) || 0 };
+  books = fs.filter(f => f.appProperties?.kind === 'book').map(f => {
+    let d = {}; try { d = JSON.parse(f.description || '{}'); } catch {}
+    return { id: f.id, title: String(d.t || f.name.replace(/\.epub$/i, '')).slice(0, 200), author: String(d.a || '').slice(0, 120), color: COLORS.includes(d.col) ? d.col : COLORS[0],
+      coverFile: /^[\w-]{10,}$/.test(f.appProperties?.cover || '') ? f.appProperties.cover : null, size: Number(f.size) || 0, added: Date.parse(f.createdTime) || 0, chunks: [] };
+  }).sort((a, b) => b.added - a.added);
+  renderWall();
+}
+const coverLoading = new Set();
+async function loadCover(b){
+  if (coverLoading.has(b.id) || !b.coverFile) return; coverLoading.add(b.id);
+  try {
+    let blob = null; try { blob = await idb.get('files', 'cov:' + b.coverFile); } catch {}
+    if (!blob){ blob = await (await gfetch(`files/${b.coverFile}?alt=media`)).blob(); try { await idb.put('files', 'cov:' + b.coverFile, blob); } catch {} }
+    coverUrls.set(b.id, URL.createObjectURL(blob)); if (!B) renderWall();
+  } catch {}
+}
+async function driveAdd(buf, name, tmp, existingId){
+  const info = await openEpub(buf), meta = bookMeta(info, name);
+  const coverBlob = info.cover ? await shrinkCover(await info.file(info.cover).async('blob')) : null;
+  let cover = '';
+  if (coverBlob){ tmp.step = '표지 붙이는 중'; renderWall(); try { cover = await gUpload(coverBlob, { name: '.표지-' + name + '.jpg', parents: [G.folder], appProperties: { kind: 'cover' } }); } catch {} }
+  const body = { description: JSON.stringify(meta), appProperties: { kind: 'book', cover } };
+  let id;
+  if (existingId){ // 드라이브에 이미 있는 파일은 다시 올리지 않고 담벼락 폴더로 복사만
+    tmp.step = '드라이브에서 복사 중'; renderWall();
+    id = (await (await gfetch(`files/${existingId}/copy?fields=id`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, parents: [G.folder], ...body }) })).json()).id;
+  } else {
+    id = await gUpload(new Blob([buf], { type: 'application/epub+zip' }), { name, parents: [G.folder], ...body }, f => { tmp.step = `올리는 중 ${Math.round(f * 100)}%`; renderWall(); });
+  }
+  try { await idb.put('files', id, buf); } catch {}
+}
+async function driveWriteProg(){
+  const blob = new Blob([JSON.stringify(G.progData)], { type: 'application/json' });
+  if (G.progId) await gUpload(blob, {}, null, G.progId);
+  else G.progId = await gUpload(blob, { name: '.읽던 위치.json', parents: [G.folder], appProperties: { kind: 'prog' } });
+}
+async function pickFromDrive(){
+  try {
+    await gToken();
+    if (!window.gapi) await loadScript('https://apis.google.com/js/api.js');
+    await new Promise(r => gapi.load('picker', r));
+    const view = new google.picker.DocsView(google.picker.ViewId.DOCS).setMimeTypes('application/epub+zip,application/octet-stream,application/zip').setMode(google.picker.DocsViewMode.LIST).setIncludeFolders(true);
+    new google.picker.PickerBuilder().addView(view).enableFeature(google.picker.Feature.MULTISELECT_ENABLED).setLocale('ko')
+      .setOAuthToken(G.tok).setDeveloperKey(GCFG.apiKey).setAppId(GCFG.appId).setTitle('담벼락에 붙일 EPUB 고르기')
+      .setCallback(async d => {
+        if (d.action !== google.picker.Action.PICKED) return;
+        for (const doc of d.docs){
+          const tmp = { name: doc.name, step: '드라이브에서 받는 중' }; pending.push(tmp); renderWall();
+          try { const buf = await (await gfetch(`files/${doc.id}?alt=media`)).arrayBuffer(); await driveAdd(buf, doc.name, tmp, doc.id); }
+          catch (e) { toast(`${doc.name}: ${errMsg(e)}`); }
+          pending = pending.filter(x => x !== tmp); renderWall();
+        }
+        await driveList();
+      }).build().setVisible(true);
+  } catch (e) { toast(errMsg(e)); }
+}
+function driveSignedOut(){ mode = 'drive-out'; books = []; setStatus(); renderWall(); }
+async function driveSignIn(){
+  try {
+    await gInit(); await gToken();
+    mode = 'drive'; setStatus(); $('#status').textContent = '책장 여는 중…';
+    G.folder = G.folder || await gFolder(); await driveList(); setStatus();
+  } catch (e) { toast(errMsg(e)); driveSignedOut(); }
+}
+
 /* ---------- 시작 ---------- */
 const use = n => (window.claude && typeof window.claude.use === 'function') ? Promise.resolve(window.claude.use(n)).catch(() => null) : Promise.resolve(null);
 async function loadLocal(){
@@ -722,6 +856,7 @@ async function init(){
   const [d, a, u] = await Promise.all([use('db'), use('assets'), use('user')]);
   db = d; assets = a;
   if (u){ try { uid = await u.id(); } catch {} }
+  if (!db && GCFG.clientId){ mode = 'drive-out'; setStatus(); renderWall(); gInit().catch(() => {}); return; }
   if (!db){ mode = 'local'; setStatus(); return loadLocal(); }
   mode = 'cloud'; setStatus(); renderWall();
   const timer = setTimeout(() => { $('#status').textContent = '책장에 아직 닿지 못했어요…'; }, 10000);
