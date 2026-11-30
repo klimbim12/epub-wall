@@ -365,10 +365,13 @@ async function addFiles(files){
 }
 
 // 웹디스크 같은 공유 링크에서 바로 받기
+// 웹디스크가 막을 때 쓰는 중계 서버 주소 (Cloudflare Workers). 비워 두면 직접 받음.
+const RELAY = '';
 async function fetchLink(url){
-  let r;
-  try { r = await fetch(url, { mode: 'cors', credentials: 'omit' }); }
-  catch { throw new Error('이 링크의 서버가 다른 사이트에서 파일을 가져가는 걸 막고 있어요 (CORS). 중계 서버가 필요해요.'); }
+  let r = null;
+  if (!RELAY) try { r = await fetch(url, { mode: 'cors', credentials: 'omit' }); } catch {}
+  if (!r && RELAY){ try { r = await fetch(RELAY + '?u=' + encodeURIComponent(url)); } catch { throw new Error('중계 서버에 연결하지 못했어요'); } }
+  if (!r) throw new Error('이 링크의 서버가 다른 사이트에서 파일을 가져가는 걸 막고 있어요 (CORS). 중계 서버가 필요해요.');
   if (!r.ok) throw new Error('링크에서 파일을 받지 못했어요 (' + r.status + '). 링크가 만료됐거나 비공개일 수 있어요.');
   const buf = await r.arrayBuffer(), head = new Uint8Array(buf.slice(0, 4));
   if (head[0] === 0x50 && head[1] === 0x4b) return buf; // 'PK' = EPUB(zip)
