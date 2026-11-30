@@ -123,6 +123,7 @@ button{font:inherit;cursor:pointer}
     <button id="lbtn" class="chip gbtn" hidden>내 책장으로</button>
     <button id="ubtn" class="chip gbtn">링크로 열기</button>
     <span id="status" class="chip">불러오는 중…</span>
+    <span id="ver" class="chip" title="담벼락 버전 — 새로 고친 뒤 이 숫자가 바뀌면 최신이에요">v2.0</span>
   </div>
 </header>
 <main id="wall" class="wall" aria-live="polite"></main>
@@ -1174,7 +1175,23 @@ async function gpubBytes(b){
 
 // 책의 첫 쪽을 그린 모습 그대로 사진(jpg)으로 만들기 — 카드 표지용
 async function blobToData(u){ const b = await (await fetch(u)).blob(); return new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); }
-async function inlineBlobs(text){ for (const u of [...new Set(text.match(/blob:[^"')\s&]+/g) || [])]) try { text = text.split(u).join(await blobToData(u)); } catch {} return text; }
+// 그림은 줄여서(최대 1000px, jpg) 넣어야 큰 책도 첫 쪽이 하얗게 찍히지 않음
+async function smallData(u){
+  const b = await (await fetch(u)).blob();
+  if (/^image\/(png|jpe?g|gif|webp|bmp)/i.test(b.type)) try {
+    const bm = await createImageBitmap(b), sc = Math.min(1, 1000 / Math.max(bm.width, bm.height));
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bm.width * sc)); c.height = Math.max(1, Math.round(bm.height * sc));
+    c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height); return c.toDataURL(b.type === 'image/png' ? 'image/png' : 'image/jpeg', .85);
+  } catch {}
+  if (b.size > 3e6 && !/svg|font/.test(b.type)) return ''; // 너무 큰 다른 파일은 빼기
+  return new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
+}
+async function inlineBlobs(text){ for (const u of [...new Set(text.match(/blob:[^"')\s&]+/g) || [])]) try { text = text.split(u).join(await smallData(u)); } catch {} return text; }
+function looksBlank(c){ // 거의 하얀(또는 한 가지 색) 그림인지
+  const g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height).data; let mn = 765, mx = 0;
+  for (let i = 0; i < d.length; i += 4 * 97){ const v = d[i] + d[i + 1] + d[i + 2]; if (v < mn) mn = v; if (v > mx) mx = v; }
+  return mx - mn < 30;
+}
 async function snapFirstPage(book){
   const keep = B; let pr;
   try { B = book; pr = await prepare(0); } finally { B = keep; }
@@ -1198,18 +1215,20 @@ async function snapFirstPage(book){
   await img.decode();
   const cw = 480, chh = Math.round(h * cw / w), c = document.createElement('canvas'); c.width = cw; c.height = chh;
   const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cw, chh); g.drawImage(img, 0, 0, cw, chh);
+  if (looksBlank(c)) throw new Error('blank');
   return new Promise((res, rej) => { try { c.toBlob(b => b ? res(b) : rej(new Error('snap')), 'image/jpeg', .85); } catch (e) { rej(e); } });
 }
 // 주인이 관리 모드로 열면: 제목·표지를 모르는 책을 읽어 표지(covers/)와 목록(meta.json)을 저장소에 정리
 async function gpubEnrich(){
-  const todo = books.filter(b => b.gd && (!gmeta[b.id] || gmeta[b.id].v !== 2));
+  const todo = books.filter(b => b.gd && (!gmeta[b.id] || gmeta[b.id].v !== 3));
   if (!todo.length) return;
   let done = 0;
   for (const b of todo){
     $('#status').textContent = `표지 정리 중 ${++done}/${todo.length}`;
     try {
-      const buf = await gpubBytes(b); try { await idb.put('files', b.id, buf); } catch {}
-      const info = await openEpub(buf), d = { t: (info.title || b.title).slice(0, 200), a: (info.author || '').slice(0, 120), col: b.color, v: 2 };
+      let buf = null; try { buf = await idb.get('files', b.id); } catch {}
+      if (!buf){ buf = await gpubBytes(b); try { await idb.put('files', b.id, buf); } catch {} }
+      const info = await openEpub(buf), d = { t: (info.title || b.title).slice(0, 200), a: (info.author || '').slice(0, 120), col: b.color, v: 3 };
       let cb = null; try { cb = await snapFirstPage(info); } catch {}
       if (!cb && info.cover) cb = await shrinkCover(await info.file(info.cover).async('blob'));
       if (cb) try { const path = `covers/${b.id}.jpg`, cur = await ghGet(path); await ghPut(path, u8b64(await cb.arrayBuffer()), `표지 추가: ${d.t}`, cur && cur.sha); d.cover = path; coverUrls.set(b.id, URL.createObjectURL(cb)); } catch {}
@@ -1293,6 +1312,8 @@ document.addEventListener('contextmenu', e => { if (mode === 'public' && !PUB.ow
 document.addEventListener('dragstart', e => { if (mode === 'public' && !PUB.owner && e.target && /^(IMG|VIDEO)$/.test(e.target.nodeName || '')) e.preventDefault(); });
 
 /* ---------- 시작 ---------- */
+const APP_VER = 'v2.0 · 11/30';
+$('#ver').textContent = APP_VER;
 const use = n => (window.claude && typeof window.claude.use === 'function') ? Promise.resolve(window.claude.use(n)).catch(() => null) : Promise.resolve(null);
 async function loadLocal(){
   try { const all = await idb.all('meta'); books = (all || []).map(m => ({ ...m, chunks: [] })).sort((a, b) => b.added - a.added); } catch { books = []; }
