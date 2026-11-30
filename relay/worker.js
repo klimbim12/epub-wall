@@ -2,10 +2,19 @@
 // 구글 드라이브 공개 폴더: /list?folder=ID (목록), /file?folder=ID&id=FILE (파일)
 // 담벼락(klimbim12.github.io)에만 넘겨주고, 아래에 적은 폴더의 파일만 내보냅니다.
 // R2 버킷을 BOOKS 라는 이름으로 연결해 두면, 한 번 받은 책을 7일 동안 보관했다가 바로 내보냅니다.
+// 과금 방지: 보관 총량 8GB, 파일당 300MB를 넘으면 보관하지 않고 구글에서 바로 받습니다.
 // (연결하지 않아도 동작합니다. 그때는 매번 구글에서 받아 옵니다.)
 const ALLOWED_FOLDERS = ['1o9yWtKYFFDPkdc8Gle6yhBtqjELMuQru'];
 const ALLOWED_ORIGINS = ['https://klimbim12.github.io'];
 const KEEP_DAYS = 7;
+const MAX_TOTAL = 8 * 1024 ** 3;   // 보관 총량이 8GB를 넘으면 더 보관하지 않음 (무료 한도 10GB 안쪽)
+const MAX_FILE = 300 * 1024 ** 2;  // 300MB보다 큰 파일은 보관하지 않음
+
+async function storedBytes(bucket) {
+  let total = 0, cursor;
+  do { const l = await bucket.list({ cursor, limit: 1000 }); for (const o of l.objects) total += o.size; cursor = l.truncated ? l.cursor : undefined; } while (cursor);
+  return total;
+}
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36';
 
 const decode = s => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&#(\d+);/g, (m, n) => String.fromCharCode(+n));
@@ -81,7 +90,9 @@ export default {
         h.set('X-Relay-Cache', 'MISS');
         let body = r.body;
         // 3) 받으면서 동시에 보관 (길이를 알 때만)
-        if (env && env.BOOKS && len && typeof FixedLengthStream !== 'undefined') {
+        let canStore = env && env.BOOKS && len && len <= MAX_FILE && typeof FixedLengthStream !== 'undefined';
+        if (canStore) try { canStore = (await storedBytes(env.BOOKS)) + len <= MAX_TOTAL; } catch { canStore = false; }
+        if (canStore) {
           const [toClient, toStore] = r.body.tee();
           const fixed = new FixedLengthStream(len);
           toStore.pipeTo(fixed.writable).catch(() => {});
