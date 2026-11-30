@@ -120,6 +120,7 @@ button{font:inherit;cursor:pointer}
     <button id="gbtn" class="chip gbtn" hidden>구글 드라이브에서 가져오기</button>
     <button id="sbtn" class="chip gbtn" hidden>보기 링크</button>
     <button id="lbtn" class="chip gbtn" hidden>내 책장으로</button>
+    <button id="ubtn" class="chip gbtn">링크로 열기</button>
     <span id="status" class="chip">불러오는 중…</span>
   </div>
 </header>
@@ -138,6 +139,13 @@ button{font:inherit;cursor:pointer}
   <p id="sdesc" style="margin:0 0 10px;color:var(--mute)"></p>
   <input id="slink" class="search" style="width:100%;border:1px solid var(--mute)" aria-label="링크">
   <div class="acts" style="flex-wrap:wrap"><button class="ghost" id="sPaste">공유 링크 직접 넣기</button><button class="ghost" id="sClose">닫기</button><button class="danger" id="sAct" style="background:#2f4bd8">복사</button></div>
+</div></div>
+
+<div id="umodal" class="modal"><div class="box" role="dialog" aria-modal="true" aria-labelledby="ut">
+  <h3 id="ut">링크로 책 열기</h3>
+  <p style="margin:0 0 10px;color:var(--mute)">웹디스크 같은 곳의 EPUB 공유 링크를 붙여 넣어요. 「보여 줄 주소」를 복사해 보내면 받은 사람은 로그인 없이 이 책을 열 수 있어요.</p>
+  <input id="ulink" class="search" style="width:100%;border:1px solid var(--mute)" placeholder="https://…epub" aria-label="EPUB 링크">
+  <div class="acts" style="flex-wrap:wrap"><button class="ghost" id="uClose">닫기</button><button class="ghost" id="uCopy">보여 줄 주소 복사</button><button class="danger" id="uOpen" style="background:#2f4bd8">열기</button></div>
 </div></div>
 
 <section id="reader" class="reader" aria-label="책 읽기">
@@ -345,8 +353,19 @@ async function addFiles(files){
   if (mode === 'drive') await cloudList();
 }
 
+// 웹디스크 같은 공유 링크에서 바로 받기
+async function fetchLink(url){
+  let r;
+  try { r = await fetch(url, { mode: 'cors', credentials: 'omit' }); }
+  catch { throw new Error('이 링크의 서버가 다른 사이트에서 파일을 가져가는 걸 막고 있어요 (CORS). 중계 서버가 필요해요.'); }
+  if (!r.ok) throw new Error('링크에서 파일을 받지 못했어요 (' + r.status + '). 링크가 만료됐거나 비공개일 수 있어요.');
+  return r.arrayBuffer();
+}
+const linkId = url => { let h = 0; for (const c of url) h = (h * 31 + c.codePointAt(0)) >>> 0; return 'u' + h.toString(36); };
+function openLink(url){ url = url.trim(); if (!/^https:\/\//i.test(url)) return toast('https:// 로 시작하는 링크를 넣어 주세요'); openBook(null, { id: linkId(url), title: '링크로 연 책', link: url, chunks: [] }); }
 async function getBytes(b){
   try { const c = await idb.get('files', b.id); if (c) return c; } catch {}
+  if (b.link){ const buf = await fetchLink(b.link); try { await idb.put('files', b.id, buf); } catch {} return buf; }
   if (mode === 'drive'){ const buf = await P.bytes(b); try { await idb.put('files', b.id, buf); } catch {} return buf; }
   if (!b.chunks.length) throw new Error('이 기기에서 책 파일을 찾지 못했어요');
   const parts = [];
@@ -649,12 +668,13 @@ async function writeProg(id, p){
   saving = false; if (again){ const a = again; again = null; writeProg(...a); }
 }
 
-async function openBook(id){
-  const b = books.find(x => x.id === id); if (!b) return;
+async function openBook(id, obj){
+  const b = obj || books.find(x => x.id === id); if (!b) return; id = b.id;
   reader.classList.add('on'); $('#rTitle').textContent = b.title; $('#rLoad').style.display = 'flex'; $('#rLoad').textContent = '책을 펼치는 중…';
   document.body.style.overflow = 'hidden'; applySet();
   try {
     const buf = await getBytes(b); B = await openEpub(buf); B.id = id;
+    if (b.link && B.title) $('#rTitle').textContent = B.title;
     $('#toc').innerHTML = B.toc.length ? B.toc.map(e => `<button data-go="${esc(e.path + '#' + e.hash)}" data-p="${esc(e.path)}" style="padding-inline-start:${20 + e.depth * 16}px">${esc(e.label || '…')}</button>`).join('') : '<p style="padding:0 20px;color:var(--ui)">이 책에는 목차가 없어요.</p>';
     const pos = prog[id] || ls.get('ew:p:' + id) || { ch: 0, frac: 0 };
     await show(Number(pos.ch) || 0, Number(pos.frac) || 0);
@@ -694,6 +714,10 @@ $('#sAct').onclick = async () => {
   if (sMode === 'paste'){ try { shareShow(await OD.shareLink($('#slink').value.trim())); } catch (e) { toast(errMsg(e)); } return; }
   try { await navigator.clipboard.writeText($('#slink').value); toast('주소를 복사했어요'); } catch { $('#slink').select(); toast('주소를 길게 눌러 복사해 주세요'); }
 };
+$('#ubtn').onclick = () => { $('#umodal').classList.add('on'); $('#ulink').focus(); };
+$('#uClose').onclick = () => $('#umodal').classList.remove('on');
+$('#uOpen').onclick = () => { const v = $('#ulink').value; $('#umodal').classList.remove('on'); openLink(v); };
+$('#uCopy').onclick = async () => { const v = $('#ulink').value.trim(); if (!/^https:\/\//i.test(v)) return toast('https:// 로 시작하는 링크를 넣어 주세요'); const addr = location.origin + location.pathname + '#book=' + encodeURIComponent(v); try { await navigator.clipboard.writeText(addr); toast('보여 줄 주소를 복사했어요'); } catch { $('#ulink').value = addr; $('#ulink').select(); toast('주소를 길게 눌러 복사해 주세요'); } };
 $('#lbtn').onclick = () => { OD.leaveShelf(); location.reload(); };
 $('#gbtn').onclick = () => { if (P && P.pick) P.pick().catch(e => toast(errMsg(e))); };
 $('#file').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
@@ -1033,6 +1057,7 @@ async function init(){
   }, () => {});
 }
 init();
+{ const m = location.hash.match(/^#book=(.+)$/); if (m){ let u = ''; try { u = decodeURIComponent(m[1]); } catch {} if (u) setTimeout(() => openLink(u), 50); } }
 }
 </script>
 </body>
