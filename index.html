@@ -370,7 +370,13 @@ async function fetchLink(url){
   try { r = await fetch(url, { mode: 'cors', credentials: 'omit' }); }
   catch { throw new Error('이 링크의 서버가 다른 사이트에서 파일을 가져가는 걸 막고 있어요 (CORS). 중계 서버가 필요해요.'); }
   if (!r.ok) throw new Error('링크에서 파일을 받지 못했어요 (' + r.status + '). 링크가 만료됐거나 비공개일 수 있어요.');
-  return r.arrayBuffer();
+  const buf = await r.arrayBuffer(), head = new Uint8Array(buf.slice(0, 4));
+  if (head[0] === 0x50 && head[1] === 0x4b) return buf; // 'PK' = EPUB(zip)
+  // EPUB이 아니면 받은 내용을 보여 줘서 원인을 찾게 함
+  const text = new TextDecoder().decode(buf.slice(0, 3000));
+  const err = new Error('링크에서 EPUB이 아닌 내용이 왔어요');
+  err.diag = { type: r.headers.get('content-type') || '(알 수 없음)', size: buf.byteLength, finalUrl: r.url, text: text.replace(/\s+/g, ' ').slice(0, 1200) };
+  throw err;
 }
 const linkId = url => { let h = 0; for (const c of url) h = (h * 31 + c.codePointAt(0)) >>> 0; return 'u' + h.toString(36); };
 function openLink(url){ url = url.trim(); if (!/^https:\/\//i.test(url)) return toast('https:// 로 시작하는 링크를 넣어 주세요'); openBook(null, { id: linkId(url), title: '링크로 연 책', link: url, chunks: [] }); }
@@ -691,7 +697,12 @@ async function openBook(id, obj){
     const pos = prog[id] || ls.get('ew:p:' + id) || { ch: 0, frac: 0 };
     await show(Number(pos.ch) || 0, Number(pos.frac) || 0);
     $('#stage').focus?.();
-  } catch (e) { $('#rLoad').textContent = errMsg(e); }
+  } catch (e) {
+    const L = $('#rLoad'); L.textContent = errMsg(e);
+    if (e && e.diag){ const pre = document.createElement('pre'); pre.style.cssText = 'white-space:pre-wrap;font-size:12px;max-width:min(760px,92vw);max-height:50vh;overflow:auto;text-align:left;background:rgba(127,127,127,.12);padding:12px;border-radius:10px;margin-top:12px';
+      pre.textContent = `받은 형식: ${e.diag.type}\n크기: ${e.diag.size} 바이트\n최종 주소: ${e.diag.finalUrl}\n\n내용 앞부분:\n${e.diag.text}`;
+      L.style.flexDirection = 'column'; L.appendChild(pre); }
+  }
 }
 function closeBook(){
   stopMedia(); mo.auto = false; if (document.fullscreenElement || document.webkitFullscreenElement) toggleFull(); reader.classList.remove('on', 'imm'); fullLabel(); document.body.style.overflow = ''; closePanels();
@@ -1105,14 +1116,14 @@ async function pubAdd(url){
     await shelfWrite(a => [...a, meta], `책 붙이기: ${meta.t}`);
     try { await idb.put('files', id, buf); } catch {}
     books.unshift(fromShelf(meta)); toast('붙였어요. 다른 사람에게는 1~2분 뒤에 보여요');
-  } catch (e) { toast(errMsg(e)); }
+  } catch (e) { toast(errMsg(e)); if (e && e.diag){ $('#adesc').textContent = `받은 형식: ${e.diag.type} · 크기: ${e.diag.size} · 최종 주소: ${e.diag.finalUrl} · 내용: ${e.diag.text.slice(0, 600)}`; $('#atok').hidden = true; $('#aOk').hidden = true; $('#aOut').hidden = true; $('#at').textContent = '링크 진단'; $('#amodal').classList.add('on'); } }
   pending = pending.filter(x => x !== tmp); renderWall();
 }
 async function pubRemove(b){
   await shelfWrite(a => a.filter(x => x.id !== b.id), `책 떼기: ${b.title}`);
   if (b.coverPath) try { const c = await ghGet(b.coverPath); if (c) await ghDel(b.coverPath, c.sha, `표지 삭제: ${b.title}`); } catch {}
 }
-function adminShow(){ $('#atok').value = ''; $('#adesc').textContent = PUB.owner ? '지금 관리 중이에요. 이 기기에서 관리를 끝내려면 「관리 끝내기」를 눌러요.' : 'GitHub에서 만든 이 저장소 전용 토큰을 넣으면, 이 기기에서 책을 붙이고 뗄 수 있어요. 토큰은 이 기기에만 저장돼요.'; $('#aOut').hidden = !PUB.owner; $('#amodal').classList.add('on'); }
+function adminShow(){ $('#at').textContent = '책장 관리'; $('#atok').hidden = false; $('#aOk').hidden = false; $('#atok').value = ''; $('#adesc').textContent = PUB.owner ? '지금 관리 중이에요. 이 기기에서 관리를 끝내려면 「관리 끝내기」를 눌러요.' : 'GitHub에서 만든 이 저장소 전용 토큰을 넣으면, 이 기기에서 책을 붙이고 뗄 수 있어요. 토큰은 이 기기에만 저장돼요.'; $('#aOut').hidden = !PUB.owner; $('#amodal').classList.add('on'); }
 async function pubInit(){
   mode = 'public'; setStatus(); await pubLoad();
   if (await pubCheckOwner()){ setStatus(); renderWall(); }
