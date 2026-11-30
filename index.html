@@ -1113,10 +1113,21 @@ async function gpubList(){
   });
 }
 async function gpubBytes(b){
-  const r = gVia === 'relay' ? await fetch(RELAY + 'file?folder=' + encodeURIComponent(GPUB.folderId) + '&id=' + encodeURIComponent(b.id))
-    : await fetch(`${GAPI}/${b.id}?alt=media&supportsAllDrives=true&key=${GPUB.apiKey}`);
-  if (!r.ok) throw new Error('드라이브에서 책을 받지 못했어요 (' + r.status + ')');
-  return r.arrayBuffer();
+  // 중계 서버 → (안 되면) API 키 순서로, 각각 한 번씩 다시 시도
+  const relayUrl = RELAY ? RELAY + 'file?folder=' + encodeURIComponent(GPUB.folderId) + '&id=' + encodeURIComponent(b.id) : '';
+  const apiUrl = GPUB.apiKey ? `${GAPI}/${b.id}?alt=media&supportsAllDrives=true&key=${GPUB.apiKey}` : '';
+  const ways = (gVia === 'relay' ? [relayUrl, apiUrl] : [apiUrl, relayUrl]).filter(Boolean);
+  const errs = [];
+  for (const u of ways) for (let t = 0; t < 2; t++){
+    try {
+      const r = await fetch(u);
+      if (!r.ok){ let why = ''; try { const j = await r.clone().json(); why = (j.error && (j.error.message || j.error)) || ''; } catch {} errs.push(`${u === relayUrl ? '중계 서버' : 'API 키'} ${r.status} ${why}`); break; }
+      const buf = await r.arrayBuffer(), h = new Uint8Array(buf.slice(0, 2));
+      if (h[0] === 0x50 && h[1] === 0x4b) return buf;
+      errs.push(`${u === relayUrl ? '중계 서버' : 'API 키'}: EPUB이 아닌 내용이 왔어요 (구글 다운로드 한도 초과일 수 있어요)`); break;
+    } catch (e) { errs.push(`${u === relayUrl ? '중계 서버' : 'API 키'}: 받는 중 연결이 끊겼어요`); }
+  }
+  throw new Error('드라이브에서 책을 받지 못했어요 — ' + errs.join(' / '));
 }
 
 // 책의 첫 쪽을 그린 모습 그대로 사진(jpg)으로 만들기 — 카드 표지용
