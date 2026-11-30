@@ -1112,7 +1112,17 @@ async function gpubList(){
       color: COLORS.includes(d.col) ? d.col : COLORS[[...String(f.id)].reduce((s, c) => s + c.charCodeAt(0), 0) % COLORS.length], coverPath: coverOk(d.cover), size: Number(f.size) || 0, added: Date.parse(f.createdTime) || 0, chunks: [] };
   });
 }
+// Cloudflare R2 책 보관 버킷(LIB)에 직접 올린 책
+const libId = key => { let h = 0; for (const c of key) h = (h * 31 + c.codePointAt(0)) >>> 0; return 'r' + h.toString(36); };
+async function libList(){
+  const r = await fetch(RELAY + 'lib'); if (!r.ok) return [];
+  const j = await r.json();
+  return (j.files || []).map(f => { const id = libId(f.key), d = gmeta[id] || {};
+    return { id, gd: true, lib: f.key, title: String(d.t || f.key.split('/').pop().replace(/\.epub$/i, '')).slice(0, 200), author: String(d.a || '').slice(0, 120),
+      color: COLORS.includes(d.col) ? d.col : COLORS[[...id].reduce((s, c) => s + c.charCodeAt(0), 0) % COLORS.length], coverPath: coverOk(d.cover), size: Number(f.size) || 0, added: Date.parse(f.uploaded) || 0, chunks: [] }; });
+}
 async function gpubBytes(b){
+  if (b.lib){ const r = await fetch(RELAY + 'lib/file?key=' + encodeURIComponent(b.lib)); if (!r.ok) throw new Error('책 보관함에서 받지 못했어요 (' + r.status + ')'); return r.arrayBuffer(); }
   // 중계 서버 → (안 되면) API 키 순서로, 각각 한 번씩 다시 시도
   const relayUrl = RELAY ? RELAY + 'file?folder=' + encodeURIComponent(GPUB.folderId) + '&id=' + encodeURIComponent(b.id) : '';
   const apiUrl = GPUB.apiKey ? `${GAPI}/${b.id}?alt=media&supportsAllDrives=true&key=${GPUB.apiKey}` : '';
@@ -1202,6 +1212,7 @@ async function pubLoad(){
     books = (Array.isArray(j) ? j : []).map(fromShelf).filter(b => b.id && /^https:\/\//i.test(b.link)); }
   catch { books = []; }
   if (gpubOn()) try { const gl = await gpubList(); gpubErr = ''; gpubCount = gl.length; books = gl.concat(books); } catch (e) { gpubErr = errMsg(e); toast(gpubErr); }
+  if (RELAY) try { books = (await libList()).concat(books); } catch {}
   books.sort((a, b) => b.added - a.added);
   renderWall();
 }

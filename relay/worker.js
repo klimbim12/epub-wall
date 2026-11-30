@@ -3,6 +3,7 @@
 // 담벼락(klimbim12.github.io)에만 넘겨주고, 아래에 적은 폴더의 파일만 내보냅니다.
 // R2 버킷을 BOOKS 라는 이름으로 연결해 두면, 한 번 받은 책을 7일 동안 보관했다가 바로 내보냅니다.
 // 과금 방지: 보관 총량 8GB, 파일당 300MB를 넘으면 보관하지 않고 구글에서 바로 받습니다.
+// R2 버킷을 LIB 라는 이름으로 연결하면, 그 버킷에 직접 올린 EPUB도 담벼락에 보입니다: /lib (목록), /lib/file?key=이름 (파일)
 // (연결하지 않아도 동작합니다. 그때는 매번 구글에서 받아 옵니다.)
 const ALLOWED_FOLDERS = ['1o9yWtKYFFDPkdc8Gle6yhBtqjELMuQru'];
 const ALLOWED_ORIGINS = ['https://klimbim12.github.io'];
@@ -64,6 +65,20 @@ export default {
         const folder = q.get('folder') || '';
         if (!ALLOWED_FOLDERS.includes(folder)) return json({ error: 'folder not allowed' }, 403);
         return json({ files: await listFolder(folder) });
+      }
+      if (url.pathname === '/lib') {
+        if (!env || !env.LIB) return json({ files: [], note: 'LIB not bound' });
+        let cursor, files = [];
+        do { const l = await env.LIB.list({ cursor, limit: 1000 }); for (const o of l.objects) if (/\.epub$/i.test(o.key)) files.push({ key: o.key, size: o.size, uploaded: o.uploaded }); cursor = l.truncated ? l.cursor : undefined; } while (cursor);
+        return json({ files });
+      }
+      if (url.pathname === '/lib/file') {
+        const key = q.get('key') || '';
+        if (!env || !env.LIB || !/\.epub$/i.test(key)) return json({ error: 'not found' }, 404);
+        const obj = await env.LIB.get(key);
+        if (!obj) return json({ error: 'not found' }, 404);
+        const h = new Headers(cors); h.set('Content-Type', 'application/epub+zip'); h.set('Content-Length', String(obj.size)); h.set('Cache-Control', 'private, max-age=600');
+        return new Response(obj.body, { headers: h });
       }
       if (url.pathname === '/file') {
         const folder = q.get('folder') || '', id = q.get('id') || '';
