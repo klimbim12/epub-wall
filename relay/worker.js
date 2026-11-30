@@ -1,9 +1,7 @@
 // EPUB 담벼락 중계 서버 (Cloudflare Workers)
 // 1) 구글 드라이브 공개 폴더: /list?folder=ID (목록), /file?folder=ID&id=FILE (파일)
-// 2) 웹디스크 링크: /?u=https://webdisk.busanedu.net/...
 // 담벼락(klimbim12.github.io)에만 넘겨주고, 아래에 적은 폴더의 파일만 내보냅니다.
 const ALLOWED_FOLDERS = ['1o9yWtKYFFDPkdc8Gle6yhBtqjELMuQru'];
-const ALLOWED_HOSTS = ['webdisk.busanedu.net'];
 const ALLOWED_ORIGINS = ['https://klimbim12.github.io'];
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36';
 
@@ -68,16 +66,7 @@ export default {
         h.set('Cache-Control', 'private, max-age=600');
         return new Response(r.body, { status: r.status, headers: h });
       }
-      // 웹디스크 링크
-      const target = q.get('u') || '';
-      let t; try { t = new URL(target); } catch { return json({ error: 'bad url' }, 400); }
-      if (t.protocol !== 'https:' || !ALLOWED_HOSTS.includes(t.hostname)) return json({ error: 'host not allowed' }, 403);
-      const r = await fetch(t.toString(), { redirect: 'follow', headers: { 'User-Agent': UA, 'Accept': '*/*' } });
-      const h = new Headers(cors);
-      h.set('Content-Type', r.headers.get('Content-Type') || 'application/octet-stream');
-      const len = r.headers.get('Content-Length'); if (len) h.set('Content-Length', len);
-      h.set('X-Relay-Type', r.headers.get('Content-Type') || ''); h.set('X-Relay-Final', r.url);
-      return new Response(r.body, { status: r.status, headers: h });
+      return json({ error: 'not found' }, 404);
     } catch (e) {
       return json({ error: String(e && e.message || e) }, 502);
     }
