@@ -1086,7 +1086,7 @@ async function gpubList(){
   do {
     const q = encodeURIComponent(`'${GPUB.folderId}' in parents and trashed=false`);
     const r = await fetch(`${GAPI}?q=${q}&fields=nextPageToken,files(id,name,size,createdTime,mimeType)&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true&key=${GPUB.apiKey}${token ? '&pageToken=' + token : ''}`);
-    if (!r.ok){ let why = ''; try { why = ((await r.json()).error || {}).message || ''; } catch {}
+    if (!r.ok){ let why = ''; try { const er = (await r.json()).error || {}; const rs = (er.details || []).map(d => d.reason || (d.metadata && (d.metadata.service || '')) || '').filter(Boolean).join(', ') || (er.errors || []).map(x => x.reason).join(', '); why = (er.message || '') + (er.status ? ' · ' + er.status : '') + (rs ? ' · ' + rs : ''); } catch {}
       throw new Error(r.status === 404 ? '드라이브 폴더를 찾지 못했어요. 폴더가 「링크가 있는 모든 사용자」로 공유됐는지 확인해 주세요' : `드라이브 폴더를 읽지 못했어요 (${r.status}) ${why}`); }
     const j = await r.json(); files = files.concat(j.files || []); token = j.nextPageToken || '';
     gpubAll = files.length;
