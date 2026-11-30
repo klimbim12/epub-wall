@@ -77,6 +77,7 @@ button{font:inherit;cursor:pointer}
 #book svg.pgsvg{display:block;width:100%!important;height:var(--h)!important}
 #book figure,#book table{break-inside:avoid}
 #book pre{white-space:pre-wrap}
+#book img,#book video,.card img{-webkit-touch-callout:none;-webkit-user-drag:none}
 #book .cimg{display:block;margin:0 auto;max-height:var(--h)!important}
 #book video{max-width:100%;max-height:var(--h);display:block;margin:0 auto}#book audio{max-width:100%}
 #book .ew-hl{background:rgba(255,111,159,.35);border-radius:3px}
@@ -143,9 +144,16 @@ button{font:inherit;cursor:pointer}
 
 <div id="umodal" class="modal"><div class="box" role="dialog" aria-modal="true" aria-labelledby="ut">
   <h3 id="ut">링크로 책 열기</h3>
-  <p style="margin:0 0 10px;color:var(--mute)">웹디스크 같은 곳의 EPUB 공유 링크를 붙여 넣어요. 「보여 줄 주소」를 복사해 보내면 받은 사람은 로그인 없이 이 책을 열 수 있어요.</p>
+  <p id="udesc" style="margin:0 0 10px;color:var(--mute)"></p>
   <input id="ulink" class="search" style="width:100%;border:1px solid var(--mute)" placeholder="https://…epub" aria-label="EPUB 링크">
   <div class="acts" style="flex-wrap:wrap"><button class="ghost" id="uClose">닫기</button><button class="ghost" id="uCopy">보여 줄 주소 복사</button><button class="danger" id="uOpen" style="background:#2f4bd8">열기</button></div>
+</div></div>
+
+<div id="amodal" class="modal"><div class="box" role="dialog" aria-modal="true" aria-labelledby="at">
+  <h3 id="at">책장 관리</h3>
+  <p id="adesc" style="margin:0 0 10px;color:var(--mute)"></p>
+  <input id="atok" class="search" type="password" style="width:100%;border:1px solid var(--mute)" placeholder="github_pat_…" aria-label="관리 토큰" autocomplete="off">
+  <div class="acts" style="flex-wrap:wrap"><button class="ghost" id="aOut">관리 끝내기</button><button class="ghost" id="aClose">닫기</button><button class="danger" id="aOk" style="background:#2f4bd8">관리 시작</button></div>
 </div></div>
 
 <section id="reader" class="reader" aria-label="책 읽기">
@@ -284,8 +292,8 @@ function clean(id, v){
   return { id, title: String(v.title || '제목 없음').slice(0, 200), author: String(v.author || '').slice(0, 120), coverId: ok(v.coverId) ? v.coverId : null,
     chunks: Array.isArray(v.chunks) ? v.chunks.filter(ok) : [], size: Number(v.size) || 0, added: Number(v.added) || 0, color: COLORS.includes(v.color) ? v.color : COLORS[0] };
 }
-const canEdit = () => mode === 'local' || (mode === 'drive' && !(P && P.readOnly)) || !!assets;
-function coverSrc(b){ if (b.coverFile){ if (coverUrls.has(b.id)) return coverUrls.get(b.id); loadCover(b); return null; } if (b.coverId) return '/_blob/' + b.coverId; if (b.coverBlob){ if (!coverUrls.has(b.id)) coverUrls.set(b.id, URL.createObjectURL(b.coverBlob)); return coverUrls.get(b.id); } return null; }
+const canEdit = () => mode === 'local' || (mode === 'public' && PUB.owner) || (mode === 'drive' && !(P && P.readOnly)) || !!assets;
+function coverSrc(b){ if (b.coverPath) return coverUrls.get(b.id) || b.coverPath; if (b.coverFile){ if (coverUrls.has(b.id)) return coverUrls.get(b.id); loadCover(b); return null; } if (b.coverId) return '/_blob/' + b.coverId; if (b.coverBlob){ if (!coverUrls.has(b.id)) coverUrls.set(b.id, URL.createObjectURL(b.coverBlob)); return coverUrls.get(b.id); } return null; }
 const pctOf = id => Math.round((prog[id] || ls.get('ew:p:' + id) || {}).pct || 0);
 
 function renderWall(){
@@ -306,21 +314,24 @@ function renderWall(){
     ${[60,80,100,120,140].map(y => `<path d="M52 ${y} C90 ${y-8} 130 ${y-8} 152 ${y}" stroke="#c9cce6" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M188 ${y} C222 ${y-8} 262 ${y-8} 290 ${y}" stroke="#d6d8ee" stroke-width="5" fill="none" stroke-linecap="round"/>`).join('')}
     <path d="M170 40 C200 10 246 4 268 14 L258 120 C236 112 196 118 170 150Z" fill="#ff6f9f"/><circle cx="292" cy="40" r="14" fill="#ffe9a8"/></svg>
     <h2>${canEdit() ? '첫 EPUB을 붙여 보세요' : '아직 붙은 책이 없어요'}</h2>
-    <p>${canEdit() ? '파일을 이 화면에 끌어다 놓거나 아래 버튼을 눌러요. 여러 권을 한꺼번에 골라도 돼요.' : '책장 주인이 책을 올리면 여기에 보여요.'}</p>
-    ${canEdit() ? '<button class="btn" id="pick">EPUB 고르기</button>' : ''}</div>`;
+    <p>${canEdit() ? (mode === 'public' ? '웹디스크 같은 곳의 EPUB 공유 링크를 붙이면 누구나 이 책장에서 읽을 수 있어요.' : '파일을 이 화면에 끌어다 놓거나 아래 버튼을 눌러요. 여러 권을 한꺼번에 골라도 돼요.') : '책장 주인이 책을 붙이면 여기에 보여요.'}</p>
+    ${canEdit() ? `<button class="btn" id="pick">${mode === 'public' ? '링크로 붙이기' : 'EPUB 고르기'}</button>` : ''}</div>`;
   else if (!list.length && !pending.length && books.length) h = `<div class="empty"><h2>찾는 책이 없어요</h2><p>다른 낱말로 찾아보세요.</p></div>`;
   $('#wall').innerHTML = h;
   $('#fab').hidden = !canEdit();
   $('#gbtn').hidden = !(mode === 'drive' && P && P.pick);
+  $('#ubtn').hidden = mode === 'public' && !PUB.owner;
+  $('#ubtn').textContent = mode === 'public' ? '링크로 붙이기' : '링크로 열기';
   $('#sbtn').hidden = !(mode === 'drive' && P === OD && !P.readOnly);
   $('#lbtn').hidden = !(typeof OD !== 'undefined' && OD.readOnly && mode !== 'local');
   $('#sub').textContent = books.length ? `책 ${books.length}권이 붙어 있어요 · 카드를 누르면 책장을 넘기며 읽어요` : 'EPUB 파일을 하나씩 붙여 두고, 어떤 기기에서든 책장을 넘기며 읽어요.';
 }
 function setStatus(){
-  $('#status').textContent = mode === 'cloud' ? (assets ? '☁ 어느 기기에서나 같은 책장' : '읽기 전용 책장') : mode === 'drive' ? (P && P.readOnly ? '공유받은 책장 · 읽기 전용' : (P ? P.label : '클라우드') + '에 보관 중') : mode === 'drive-out' ? '로그인이 필요해요' : mode === 'local' ? '이 브라우저에만 저장돼요' : '불러오는 중…';
+  $('#status').textContent = mode === 'public' ? (PUB.owner ? '관리 중 · 나만 붙이기' : '공개 책장') : mode === 'cloud' ? (assets ? '☁ 어느 기기에서나 같은 책장' : '읽기 전용 책장') : mode === 'drive' ? (P && P.readOnly ? '공유받은 책장 · 읽기 전용' : (P ? P.label : '클라우드') + '에 보관 중') : mode === 'drive-out' ? '로그인이 필요해요' : mode === 'local' ? '이 브라우저에만 저장돼요' : '불러오는 중…';
 }
 
 async function addFiles(files){
+  if (mode === 'public') return toast('이 책장에는 링크로만 붙일 수 있어요');
   if (!canEdit()) return toast('이 책장에는 책을 올릴 수 없어요');
   for (const f of files){
     if (!/\.epub$/i.test(f.name) && f.type !== 'application/epub+zip'){ toast(`${f.name}: EPUB 파일만 붙일 수 있어요`); continue; }
@@ -380,7 +391,8 @@ function askDelete(id){ const b = books.find(x => x.id === id); if (!b) return; 
 async function doDelete(){
   const b = books.find(x => x.id === delId); $('#modal').classList.remove('on'); if (!b) return;
   try {
-    if (mode === 'drive'){ await P.remove(b); books = books.filter(x => x !== b); delete CP.data[b.id]; }
+    if (mode === 'public'){ await pubRemove(b); books = books.filter(x => x !== b); }
+    else if (mode === 'drive'){ await P.remove(b); books = books.filter(x => x !== b); delete CP.data[b.id]; }
     else if (mode === 'cloud'){ await db.collection('books').doc(b.id).delete(); for (const a of [b.coverId, ...b.chunks].filter(Boolean)) try { await assets.delete(a); } catch {} }
     else { await idb.del('meta', b.id); books = books.filter(x => x !== b); }
     try { await idb.del('files', b.id); } catch {}
@@ -477,7 +489,7 @@ async function prepare(i){
   for (const im of tag(body, 'image')){ const hr = im.getAttribute('href') || im.getAttributeNS('http://www.w3.org/1999/xlink', 'href'); if (local(hr)){ const u = await blobUrl(resolve(dir, hr)); im.setAttribute('href', u); im.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', u); } }
   for (const m of body.querySelectorAll('video,audio,source,track')){
     for (const at of ['src', 'poster']){ const v = m.getAttribute(at); if (local(v)) m.setAttribute(at, await blobUrl(resolve(dir, v))); }
-    if (m.localName === 'video' || m.localName === 'audio'){ m.setAttribute('controls', ''); m.setAttribute('playsinline', ''); m.setAttribute('preload', 'metadata'); m.removeAttribute('autoplay'); }
+    if (m.localName === 'video' || m.localName === 'audio'){ m.setAttribute('controls', ''); m.setAttribute('playsinline', ''); m.setAttribute('preload', 'metadata'); m.removeAttribute('autoplay'); m.setAttribute('controlsList', 'nodownload noplaybackrate'); m.setAttribute('disablePictureInPicture', ''); }
   }
   if (fixed) for (const el of body.querySelectorAll('[style*="url("]')) el.setAttribute('style', await cssUrls(el.getAttribute('style'), dir));
   for (const a of tag(body, 'a')){ const hr = a.getAttribute('href'); if (!hr) continue;
@@ -697,6 +709,7 @@ $('#wall').addEventListener('click', e => {
 });
 $('#wall').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.card[data-id]')) openBook(e.target.dataset.id); });
 $('#fab').onclick = () => {
+  if (mode === 'public'){ $('#ubtn').click(); return; }
   if (mode === 'drive' && P.needsGesture && !P.valid()){ P.refresh().then(() => toast('다시 로그인했어요. + 를 한 번 더 눌러 주세요')).catch(e => toast(errMsg(e))); return; }
   $('#file').click();
 };
@@ -714,10 +727,20 @@ $('#sAct').onclick = async () => {
   if (sMode === 'paste'){ try { shareShow(await OD.shareLink($('#slink').value.trim())); } catch (e) { toast(errMsg(e)); } return; }
   try { await navigator.clipboard.writeText($('#slink').value); toast('주소를 복사했어요'); } catch { $('#slink').select(); toast('주소를 길게 눌러 복사해 주세요'); }
 };
-$('#ubtn').onclick = () => { $('#umodal').classList.add('on'); $('#ulink').focus(); };
+$('#ubtn').onclick = () => {
+  const pub = mode === 'public';
+  $('#ut').textContent = pub ? '링크로 책 붙이기' : '링크로 책 열기';
+  $('#udesc').textContent = pub ? '웹디스크 같은 곳의 EPUB 공유 링크를 붙여 넣어요. 책장에 붙으면 누구나 로그인 없이 읽을 수 있고, 원본 링크는 보이지 않아요.' : '웹디스크 같은 곳의 EPUB 공유 링크를 붙여 넣어요.';
+  $('#uOpen').textContent = pub ? '책장에 붙이기' : '열기'; $('#uCopy').hidden = pub;
+  $('#ulink').value = ''; $('#umodal').classList.add('on'); $('#ulink').focus();
+};
 $('#uClose').onclick = () => $('#umodal').classList.remove('on');
-$('#uOpen').onclick = () => { const v = $('#ulink').value; $('#umodal').classList.remove('on'); openLink(v); };
+$('#uOpen').onclick = () => { const v = $('#ulink').value; $('#umodal').classList.remove('on'); if (mode === 'public') pubAdd(v); else openLink(v); };
 $('#uCopy').onclick = async () => { const v = $('#ulink').value.trim(); if (!/^https:\/\//i.test(v)) return toast('https:// 로 시작하는 링크를 넣어 주세요'); const addr = location.origin + location.pathname + '#book=' + encodeURIComponent(v); try { await navigator.clipboard.writeText(addr); toast('보여 줄 주소를 복사했어요'); } catch { $('#ulink').value = addr; $('#ulink').select(); toast('주소를 길게 눌러 복사해 주세요'); } };
+$('#aClose').onclick = () => $('#amodal').classList.remove('on');
+$('#aOut').onclick = () => { ls.set('ew:ghtok', null); PUB.token = null; PUB.owner = false; $('#amodal').classList.remove('on'); setStatus(); renderWall(); toast('이 기기에서 관리를 끝냈어요'); };
+$('#aOk').onclick = async () => { const v = $('#atok').value.trim(); if (!v) return; PUB.token = v; if (await pubCheckOwner()){ ls.set('ew:ghtok', v); $('#amodal').classList.remove('on'); setStatus(); renderWall(); toast('관리 중이에요. 링크로 책을 붙일 수 있어요'); } else { PUB.token = ls.get('ew:ghtok'); toast('이 토큰으로는 책장을 고칠 수 없어요'); } };
+addEventListener('hashchange', () => { if (location.hash === '#admin' && mode === 'public'){ history.replaceState(null, '', location.pathname); adminShow(); } });
 $('#lbtn').onclick = () => { OD.leaveShelf(); location.reload(); };
 $('#gbtn').onclick = () => { if (P && P.pick) P.pick().catch(e => toast(errMsg(e))); };
 $('#file').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
@@ -1032,6 +1055,75 @@ async function cloudInit(){
   }
 }
 
+/* ---------- 공개 책장 (GitHub 버전): 누구나 보기, 주인만 링크로 붙이기 ---------- */
+const REPO = 'klimbim12/epub-wall';
+const PUB = { token: ls.get('ew:ghtok'), owner: false };
+// 원본 링크는 공개 목록에 그대로 드러나지 않게 뒤집어 저장
+const encU = u => btoa(unescape(encodeURIComponent(u))).split('').reverse().join('');
+const decU = s => { try { return decodeURIComponent(escape(atob(String(s).split('').reverse().join('')))); } catch { return ''; } };
+async function gh(path, opt = {}){
+  const r = await fetch('https://api.github.com/repos/' + REPO + (path ? '/' + path : ''), { ...opt, headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + PUB.token, ...(opt.headers || {}) } });
+  if (r.status === 401) throw new Error('관리 열쇠(토큰)가 맞지 않거나 만료됐어요');
+  if (!r.ok && !(opt.ok404 && r.status === 404)) throw new Error('GitHub 저장 오류 (' + r.status + ')');
+  return r;
+}
+async function ghGet(path){ const r = await gh('contents/' + path, { ok404: true }); return r.status === 404 ? null : r.json(); }
+async function ghPut(path, b64, msg, sha){ return (await gh('contents/' + path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: msg, content: b64, ...(sha ? { sha } : {}) }) })).json(); }
+async function ghDel(path, sha, msg){ await gh('contents/' + path, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: msg, sha }) }); }
+const u8b64 = buf => { let s = ''; const a = new Uint8Array(buf); for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode(...a.subarray(i, i + 0x8000)); return btoa(s); };
+const txtb64 = t => btoa(unescape(encodeURIComponent(t)));
+const fromShelf = x => ({ id: String(x.id || '').replace(/[^\w-]/g, '').slice(0, 40), title: String(x.t || '제목 없음').slice(0, 200), author: String(x.a || '').slice(0, 120), color: COLORS.includes(x.col) ? x.col : COLORS[0],
+  coverPath: /^covers\/[\w-]+\.jpg$/.test(x.cover || '') ? x.cover : null, link: decU(x.u), size: Number(x.size) || 0, added: Number(x.added) || 0, chunks: [] });
+async function pubLoad(){
+  try { const r = await fetch('shelf.json?' + Date.now(), { cache: 'no-store' }); const j = r.ok ? await r.json() : [];
+    books = (Array.isArray(j) ? j : []).map(fromShelf).filter(b => b.id && /^https:\/\//i.test(b.link)).sort((a, b) => b.added - a.added); }
+  catch { books = []; }
+  renderWall();
+}
+async function pubCheckOwner(){
+  if (!PUB.token) return (PUB.owner = false);
+  try { const j = await (await gh('')).json(); PUB.owner = !!(j.permissions && j.permissions.push); } catch (e) { PUB.owner = false; toast(errMsg(e)); }
+  return PUB.owner;
+}
+async function shelfWrite(change, msg){ // 저장소의 최신 목록 위에 고쳐 씀
+  const cur = await ghGet('shelf.json'); let arr = [];
+  if (cur) try { arr = JSON.parse(decodeURIComponent(escape(atob(cur.content.replace(/\n/g, ''))))); } catch {}
+  arr = change(Array.isArray(arr) ? arr : []);
+  await ghPut('shelf.json', txtb64(JSON.stringify(arr, null, 1)), msg, cur && cur.sha);
+}
+async function pubAdd(url){
+  url = url.trim(); if (!/^https:\/\//i.test(url)) return toast('https:// 로 시작하는 링크를 넣어 주세요');
+  const tmp = { name: '링크로 붙이는 책', step: '링크에서 받는 중' }; pending.push(tmp); renderWall();
+  try {
+    const buf = await fetchLink(url); tmp.step = '책 읽는 중'; renderWall();
+    const info = await openEpub(buf), id = 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const meta = { id, t: (info.title || '제목 없음').slice(0, 200), a: (info.author || '').slice(0, 120), col: COLORS[Math.floor(Math.random() * COLORS.length)], u: encU(url), size: buf.byteLength, added: Date.now() };
+    tmp.name = meta.t;
+    const cb = info.cover ? await shrinkCover(await info.file(info.cover).async('blob')) : null;
+    if (cb){ tmp.step = '표지 저장 중'; renderWall(); try { await ghPut(`covers/${id}.jpg`, u8b64(await cb.arrayBuffer()), `표지 추가: ${meta.t}`); meta.cover = `covers/${id}.jpg`; coverUrls.set(id, URL.createObjectURL(cb)); } catch {} }
+    tmp.step = '책장에 붙이는 중'; renderWall();
+    await shelfWrite(a => [...a, meta], `책 붙이기: ${meta.t}`);
+    try { await idb.put('files', id, buf); } catch {}
+    books.unshift(fromShelf(meta)); toast('붙였어요. 다른 사람에게는 1~2분 뒤에 보여요');
+  } catch (e) { toast(errMsg(e)); }
+  pending = pending.filter(x => x !== tmp); renderWall();
+}
+async function pubRemove(b){
+  await shelfWrite(a => a.filter(x => x.id !== b.id), `책 떼기: ${b.title}`);
+  if (b.coverPath) try { const c = await ghGet(b.coverPath); if (c) await ghDel(b.coverPath, c.sha, `표지 삭제: ${b.title}`); } catch {}
+}
+function adminShow(){ $('#atok').value = ''; $('#adesc').textContent = PUB.owner ? '지금 관리 중이에요. 이 기기에서 관리를 끝내려면 「관리 끝내기」를 눌러요.' : 'GitHub에서 만든 이 저장소 전용 토큰을 넣으면, 이 기기에서 책을 붙이고 뗄 수 있어요. 토큰은 이 기기에만 저장돼요.'; $('#aOut').hidden = !PUB.owner; $('#amodal').classList.add('on'); }
+async function pubInit(){
+  mode = 'public'; setStatus(); await pubLoad();
+  if (await pubCheckOwner()){ setStatus(); renderWall(); }
+  const h = location.hash;
+  if (h === '#admin'){ history.replaceState(null, '', location.pathname); adminShow(); }
+  const m = h.match(/^#b=([\w-]+)$/); if (m && books.some(b => b.id === m[1])) openBook(m[1]);
+}
+// 저장을 어렵게: 그림·영상 오른쪽 클릭/길게 누르기 메뉴 막기 (주인은 예외)
+document.addEventListener('contextmenu', e => { if (mode === 'public' && !PUB.owner) e.preventDefault(); });
+document.addEventListener('dragstart', e => { if (mode === 'public' && !PUB.owner && e.target && /^(IMG|VIDEO)$/.test(e.target.nodeName || '')) e.preventDefault(); });
+
 /* ---------- 시작 ---------- */
 const use = n => (window.claude && typeof window.claude.use === 'function') ? Promise.resolve(window.claude.use(n)).catch(() => null) : Promise.resolve(null);
 async function loadLocal(){
@@ -1044,7 +1136,7 @@ async function init(){
   db = d; assets = a;
   if (u){ try { uid = await u.id(); } catch {} }
   if (!db && providers().length) return cloudInit();
-  if (!db){ mode = 'local'; setStatus(); return loadLocal(); }
+  if (!db) return pubInit();
   mode = 'cloud'; setStatus(); renderWall();
   const timer = setTimeout(() => { $('#status').textContent = '책장에 아직 닿지 못했어요…'; }, 10000);
   db.collection('books').orderBy('added', 'desc').onSnapshot(snap => {
@@ -1057,7 +1149,7 @@ async function init(){
   }, () => {});
 }
 init();
-{ const m = location.hash.match(/^#book=(.+)$/); if (m){ let u = ''; try { u = decodeURIComponent(m[1]); } catch {} if (u) setTimeout(() => openLink(u), 50); } }
+{ const m = location.hash.match(/^#book=(.+)$/); if (m && false){ let u = ''; try { u = decodeURIComponent(m[1]); } catch {} if (u) setTimeout(() => openLink(u), 50); } }
 }
 </script>
 </body>
