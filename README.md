@@ -15,6 +15,6 @@ EPUB 파일을 패들렛처럼 카드로 붙여 두고, 애플 기기가 아니�
 
 ### 원드라이브 앱 등록
 1. https://entra.microsoft.com (또는 Azure Portal) → 앱 등록 → 새 등록
-2. 지원되는 계정 유형: **개인 Microsoft 계정만**
+2. 지원되는 계정 유형: **모든 조직 디렉터리의 계정 및 개인 Microsoft 계정** (M365 학교·회사 계정도 로그인 가능)
 3. 리디렉션 URI: 플랫폼 **단일 페이지 애플리케이션(SPA)**, `https://klimbim12.github.io/epub-wall/`
 4. 만들어진 **애플리케이션(클라이언트) ID**를 `MSCFG.clientId`에 넣기
