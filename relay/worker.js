@@ -8,6 +8,16 @@
 const ALLOWED_FOLDERS = ['1o9yWtKYFFDPkdc8Gle6yhBtqjELMuQru'];
 const ALLOWED_ORIGINS = ['https://klimbim12.github.io'];
 const KEEP_DAYS = 7;
+const OWNER_REPO = 'klimbim12/epub-wall'; // 이 저장소에 쓰기 권한이 있는 GitHub 토큰을 가진 사람만 올리기·지우기 가능
+
+async function isOwner(request) {
+  const tok = request.headers.get('X-GH-Token') || '';
+  if (!tok) return false;
+  const r = await fetch('https://api.github.com/repos/' + OWNER_REPO, { headers: { Authorization: 'Bearer ' + tok, 'User-Agent': 'epub-relay', Accept: 'application/vnd.github+json' } });
+  if (!r.ok) return false;
+  const j = await r.json(); return !!(j.permissions && j.permissions.push);
+}
+const safeKey = k => /^[^\/\\]{1,200}\.epub$/i.test(k) && !k.startsWith('.');
 const MAX_TOTAL = 8 * 1024 ** 3;   // 보관 총량이 8GB를 넘으면 더 보관하지 않음 (무료 한도 10GB 안쪽)
 const MAX_FILE = 300 * 1024 ** 2;  // 300MB보다 큰 파일은 보관하지 않음
 
@@ -51,14 +61,43 @@ export default {
     const origin = request.headers.get('Origin') || '';
     const cors = {
       'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
-      'Access-Control-Allow-Methods': 'GET, OPTIONS',
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+      'Access-Control-Allow-Headers': 'X-GH-Token, Content-Type',
       'Access-Control-Expose-Headers': 'X-Relay-Cache',
       'Vary': 'Origin',
     };
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors });
-    if (request.method !== 'GET') return new Response('GET only', { status: 405, headers: cors });
     const url = new URL(request.url), q = url.searchParams;
-    const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'max-age=60' } });
+    const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+
+    // 주인만: 책 보관함(LIB)에 나눠 올리기 · 지우기
+    if (request.method !== 'GET') {
+      try {
+        if (!env || !env.LIB) return json({ error: 'LIB not bound' }, 400);
+        if (!(await isOwner(request))) return json({ error: 'owner only' }, 403);
+        const key = q.get('key') || '';
+        if (!safeKey(key)) return json({ error: 'bad name' }, 400);
+        if (request.method === 'POST' && url.pathname === '/lib/upload/start') {
+          const m = await env.LIB.createMultipartUpload(key, { httpMetadata: { contentType: 'application/epub+zip' } });
+          return json({ uploadId: m.uploadId });
+        }
+        if (request.method === 'PUT' && url.pathname === '/lib/upload/part') {
+          const m = env.LIB.resumeMultipartUpload(key, q.get('uploadId') || '');
+          const p = await m.uploadPart(Number(q.get('part')), request.body);
+          return json({ partNumber: p.partNumber, etag: p.etag });
+        }
+        if (request.method === 'POST' && url.pathname === '/lib/upload/done') {
+          const m = env.LIB.resumeMultipartUpload(key, q.get('uploadId') || '');
+          const o = await m.complete((await request.json()).parts || []);
+          return json({ key: o.key, size: o.size });
+        }
+        if (request.method === 'POST' && url.pathname === '/lib/upload/abort') {
+          await env.LIB.resumeMultipartUpload(key, q.get('uploadId') || '').abort(); return json({ ok: true });
+        }
+        if (request.method === 'DELETE' && url.pathname === '/lib') { await env.LIB.delete(key); return json({ ok: true }); }
+        return json({ error: 'not found' }, 404);
+      } catch (e) { return json({ error: String(e && e.message || e) }, 502); }
+    }
 
     try {
       if (url.pathname === '/list') {

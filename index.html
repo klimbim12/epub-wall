@@ -304,7 +304,7 @@ function renderWall(){
       <div class="cv">${s ? `<img src="${esc(s)}" alt="" loading="lazy">` : `<div class="gen" style="background:${b.color}">${esc(b.title)}</div>`}</div>
       <div class="meta"><h3>${esc(b.title)}</h3><p>${esc(b.author || '지은이 모름')}</p>
       <div class="bar"><i style="width:${p}%"></i></div><div class="row"><span>${p ? (p >= 99 ? '다 읽음' : p + '% 읽음') : '아직 안 읽음'}</span><span>${fmtSize(b.size)}</span></div></div>
-      ${canEdit() && !b.gd ? `<button class="del" data-del="${esc(b.id)}" aria-label="${esc(b.title)} 떼어 내기">×</button>` : ''}</article>`; }).join('');
+      ${canEdit() && (!b.gd || b.lib) ? `<button class="del" data-del="${esc(b.id)}" aria-label="${esc(b.title)} 떼어 내기">×</button>` : ''}</article>`; }).join('');
   if (mode === 'drive-out' && OD.readOnly) h = `<div class="empty"><h2>공유받은 책장 보기</h2><p>초대받은 계정으로 로그인하면 이 책장을 읽을 수 있어요.<br>책을 올리거나 지울 수는 없어요.</p><div class="signs"><button class="btn" data-sign="od">마이크로소프트 계정으로 로그인</button></div></div>`;
   else if (mode === 'drive-out') h = `<div class="empty"><h2>클라우드로 책장 열기</h2><p>책은 내 클라우드의 담벼락 전용 폴더에 보관돼요.<br>로그인하면 어느 기기에서든 같은 책장이 보여요.</p><div class="signs">${providers().map(([k, pv]) => `<button class="btn" data-sign="${k}">${pv.label}로 로그인</button>`).join('')}</div></div>`;
   else if (!books.length && !pending.length && mode !== 'loading') h = `<div class="empty">
@@ -314,7 +314,7 @@ function renderWall(){
     ${[60,80,100,120,140].map(y => `<path d="M52 ${y} C90 ${y-8} 130 ${y-8} 152 ${y}" stroke="#c9cce6" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M188 ${y} C222 ${y-8} 262 ${y-8} 290 ${y}" stroke="#d6d8ee" stroke-width="5" fill="none" stroke-linecap="round"/>`).join('')}
     <path d="M170 40 C200 10 246 4 268 14 L258 120 C236 112 196 118 170 150Z" fill="#ff6f9f"/><circle cx="292" cy="40" r="14" fill="#ffe9a8"/></svg>
     <h2>${canEdit() ? '첫 EPUB을 붙여 보세요' : '아직 붙은 책이 없어요'}</h2>
-    <p>${canEdit() ? (mode === 'public' ? (gpubOn() ? '구글 드라이브 공유 폴더에 EPUB을 넣으면 1~2분 안에 여기 나타나요. 아래 버튼으로 폴더를 열 수 있어요.' : '웹디스크 같은 곳의 EPUB 공유 링크를 붙이면 누구나 이 책장에서 읽을 수 있어요.') : '파일을 이 화면에 끌어다 놓거나 아래 버튼을 눌러요. 여러 권을 한꺼번에 골라도 돼요.') : '책장 주인이 책을 붙이면 여기에 보여요.'}</p>
+    <p>${canEdit() ? (mode === 'public' ? (gpubOn() ? '오른쪽 아래 + 버튼으로 EPUB을 책 보관함에 올리거나, 구글 드라이브 공유 폴더에 넣으면 여기 나타나요.' : '웹디스크 같은 곳의 EPUB 공유 링크를 붙이면 누구나 이 책장에서 읽을 수 있어요.') : '파일을 이 화면에 끌어다 놓거나 아래 버튼을 눌러요. 여러 권을 한꺼번에 골라도 돼요.') : '책장 주인이 책을 붙이면 여기에 보여요.'}</p>
     ${mode === 'public' && gpubOn() && PUB.owner ? `<p style="background:rgba(0,0,0,.18);padding:10px 14px;border-radius:10px;display:inline-block">${gpubErr ? '드라이브 연결 오류: ' + esc(gpubErr) : `드라이브 폴더 연결됨 (${gVia === 'relay' ? '중계 서버' : 'API 키'}) · 폴더 안 파일 ${gpubAll}개 중 EPUB ${Math.max(0, gpubCount)}개`}</p><br>` : ''}
     ${canEdit() ? `<button class="btn" id="pick">${mode === 'public' ? (gpubOn() ? '드라이브 폴더 열기' : '링크로 붙이기') : 'EPUB 고르기'}</button>` : ''}</div>`;
   else if (!list.length && !pending.length && books.length) h = `<div class="empty"><h2>찾는 책이 없어요</h2><p>다른 낱말로 찾아보세요.</p></div>`;
@@ -332,7 +332,16 @@ function setStatus(){
 }
 
 async function addFiles(files){
-  if (mode === 'public') return toast('이 책장에는 링크로만 붙일 수 있어요');
+  if (mode === 'public'){
+    if (!PUB.owner || !RELAY) return toast('이 책장에는 주인만 책을 올릴 수 있어요');
+    for (const f of files){
+      if (!/\.epub$/i.test(f.name)){ toast(`${f.name}: EPUB 파일만 올릴 수 있어요`); continue; }
+      const tmp = { name: f.name, step: '보관함에 올리는 중' }; pending.push(tmp); renderWall();
+      try { await libUpload(f, tmp); toast(`${f.name}: 올렸어요`); } catch (e) { toast(`${f.name}: ${errMsg(e)}`); }
+      pending = pending.filter(x => x !== tmp); renderWall();
+    }
+    await pubLoad(); if (gpubOn()) gpubEnrich(); return;
+  }
   if (!canEdit()) return toast('이 책장에는 책을 올릴 수 없어요');
   for (const f of files){
     if (!/\.epub$/i.test(f.name) && f.type !== 'application/epub+zip'){ toast(`${f.name}: EPUB 파일만 붙일 수 있어요`); continue; }
@@ -402,7 +411,8 @@ function askDelete(id){ const b = books.find(x => x.id === id); if (!b) return; 
 async function doDelete(){
   const b = books.find(x => x.id === delId); $('#modal').classList.remove('on'); if (!b) return;
   try {
-    if (mode === 'public'){ await pubRemove(b); books = books.filter(x => x !== b); }
+    if (mode === 'public' && b.lib){ await relayCall('DELETE', 'lib?key=' + encodeURIComponent(b.lib)); books = books.filter(x => x !== b); }
+    else if (mode === 'public'){ await pubRemove(b); books = books.filter(x => x !== b); }
     else if (mode === 'drive'){ await P.remove(b); books = books.filter(x => x !== b); delete CP.data[b.id]; }
     else if (mode === 'cloud'){ await db.collection('books').doc(b.id).delete(); for (const a of [b.coverId, ...b.chunks].filter(Boolean)) try { await assets.delete(a); } catch {} }
     else { await idb.del('meta', b.id); books = books.filter(x => x !== b); }
@@ -725,7 +735,7 @@ $('#wall').addEventListener('click', e => {
 });
 $('#wall').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.card[data-id]')) openBook(e.target.dataset.id); });
 $('#fab').onclick = () => {
-  if (mode === 'public'){ $('#ubtn').click(); return; }
+  if (mode === 'public'){ if (PUB.owner && RELAY) $('#file').click(); else $('#ubtn').click(); return; }
   if (mode === 'drive' && P.needsGesture && !P.valid()){ P.refresh().then(() => toast('다시 로그인했어요. + 를 한 번 더 눌러 주세요')).catch(e => toast(errMsg(e))); return; }
   $('#file').click();
 };
@@ -1120,6 +1130,28 @@ async function libList(){
   return (j.files || []).map(f => { const id = libId(f.key), d = gmeta[id] || {};
     return { id, gd: true, lib: f.key, title: String(d.t || f.key.split('/').pop().replace(/\.epub$/i, '')).slice(0, 200), author: String(d.a || '').slice(0, 120),
       color: COLORS.includes(d.col) ? d.col : COLORS[[...id].reduce((s, c) => s + c.charCodeAt(0), 0) % COLORS.length], coverPath: coverOk(d.cover), size: Number(f.size) || 0, added: Date.parse(f.uploaded) || 0, chunks: [] }; });
+}
+// 주인: 책 보관함(R2)에 20MB씩 나눠 올리기 · 지우기
+async function relayCall(method, path, body, headers = {}){
+  const r = await fetch(RELAY + path, { method, body, headers: { 'X-GH-Token': PUB.token || '', ...headers } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error === 'owner only' ? '관리 열쇠로 확인되지 않았어요' : j.error === 'LIB not bound' ? '중계 서버에 책 보관함(LIB)이 연결되지 않았어요' : '책 보관함 오류 (' + r.status + ') ' + (j.error || ''));
+  return j;
+}
+async function libUpload(file, tmp){
+  const key = file.name.replace(/[\\/]/g, '_').replace(/^\.+/, '').slice(-200);
+  const k = encodeURIComponent(key), PART = 20 * 1024 * 1024, n = Math.max(1, Math.ceil(file.size / PART));
+  const { uploadId } = await relayCall('POST', `lib/upload/start?key=${k}`);
+  const parts = [];
+  try {
+    for (let i = 0; i < n; i++){
+      tmp.step = `보관함에 올리는 중 ${Math.round(i / n * 100)}%`; renderWall();
+      let p, tries = 0;
+      for (;;){ try { p = await relayCall('PUT', `lib/upload/part?key=${k}&uploadId=${encodeURIComponent(uploadId)}&part=${i + 1}`, file.slice(i * PART, (i + 1) * PART)); break; } catch (e) { if (++tries >= 3) throw e; } }
+      parts.push({ partNumber: p.partNumber, etag: p.etag });
+    }
+    await relayCall('POST', `lib/upload/done?key=${k}&uploadId=${encodeURIComponent(uploadId)}`, JSON.stringify({ parts }), { 'Content-Type': 'application/json' });
+  } catch (e) { relayCall('POST', `lib/upload/abort?key=${k}&uploadId=${encodeURIComponent(uploadId)}`).catch(() => {}); throw e; }
 }
 async function gpubBytes(b){
   if (b.lib){ const r = await fetch(RELAY + 'lib/file?key=' + encodeURIComponent(b.lib)); if (!r.ok) throw new Error('책 보관함에서 받지 못했어요 (' + r.status + ')'); return r.arrayBuffer(); }
