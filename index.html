@@ -315,6 +315,7 @@ function renderWall(){
     <path d="M170 40 C200 10 246 4 268 14 L258 120 C236 112 196 118 170 150Z" fill="#ff6f9f"/><circle cx="292" cy="40" r="14" fill="#ffe9a8"/></svg>
     <h2>${canEdit() ? '첫 EPUB을 붙여 보세요' : '아직 붙은 책이 없어요'}</h2>
     <p>${canEdit() ? (mode === 'public' ? (gpubOn() ? '구글 드라이브 공유 폴더에 EPUB을 넣으면 1~2분 안에 여기 나타나요. 아래 버튼으로 폴더를 열 수 있어요.' : '웹디스크 같은 곳의 EPUB 공유 링크를 붙이면 누구나 이 책장에서 읽을 수 있어요.') : '파일을 이 화면에 끌어다 놓거나 아래 버튼을 눌러요. 여러 권을 한꺼번에 골라도 돼요.') : '책장 주인이 책을 붙이면 여기에 보여요.'}</p>
+    ${mode === 'public' && gpubOn() && PUB.owner ? `<p style="background:rgba(0,0,0,.18);padding:10px 14px;border-radius:10px;display:inline-block">${gpubErr ? '드라이브 연결 오류: ' + esc(gpubErr) : `드라이브 폴더 연결됨 · 폴더 안 파일 ${gpubAll}개 중 EPUB ${Math.max(0, gpubCount)}개`}</p><br>` : ''}
     ${canEdit() ? `<button class="btn" id="pick">${mode === 'public' ? (gpubOn() ? '드라이브 폴더 열기' : '링크로 붙이기') : 'EPUB 고르기'}</button>` : ''}</div>`;
   else if (!list.length && !pending.length && books.length) h = `<div class="empty"><h2>찾는 책이 없어요</h2><p>다른 낱말로 찾아보세요.</p></div>`;
   $('#wall').innerHTML = h;
@@ -1077,7 +1078,7 @@ async function cloudInit(){
 const GPUB = { apiKey: 'AIzaSyBg4oQpHkAjkMU8-99nD18bSk34Mqusow0', folderId: '1pFOCvkYnwEQ_hXzCFub-ISdJ3qzSRZY9' };
 const gpubOn = () => !!(GPUB.apiKey && GPUB.folderId);
 const GAPI = 'https://www.googleapis.com/drive/v3/files';
-let gmeta = {};
+let gmeta = {}, gpubErr = '', gpubCount = -1, gpubAll = 0;
 const coverOk = c => /^covers\/[\w-]+\.jpg$/.test(c || '') ? c : null;
 async function gpubList(){
   try { const r = await fetch('meta.json?' + Date.now(), { cache: 'no-store' }); gmeta = r.ok ? await r.json() : {}; if (!gmeta || typeof gmeta !== 'object') gmeta = {}; } catch { gmeta = {}; }
@@ -1085,8 +1086,10 @@ async function gpubList(){
   do {
     const q = encodeURIComponent(`'${GPUB.folderId}' in parents and trashed=false`);
     const r = await fetch(`${GAPI}?q=${q}&fields=nextPageToken,files(id,name,size,createdTime,mimeType)&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true&key=${GPUB.apiKey}${token ? '&pageToken=' + token : ''}`);
-    if (!r.ok) throw new Error(r.status === 404 ? '드라이브 폴더를 찾지 못했어요. 폴더가 「링크가 있는 모든 사용자」로 공유됐는지 확인해 주세요' : '드라이브 폴더를 읽지 못했어요 (' + r.status + ')');
+    if (!r.ok){ let why = ''; try { why = ((await r.json()).error || {}).message || ''; } catch {}
+      throw new Error(r.status === 404 ? '드라이브 폴더를 찾지 못했어요. 폴더가 「링크가 있는 모든 사용자」로 공유됐는지 확인해 주세요' : `드라이브 폴더를 읽지 못했어요 (${r.status}) ${why}`); }
     const j = await r.json(); files = files.concat(j.files || []); token = j.nextPageToken || '';
+    gpubAll = files.length;
   } while (token);
   return files.filter(f => /\.epub$/i.test(f.name || '') || f.mimeType === 'application/epub+zip').map(f => {
     const d = gmeta[f.id] || {};
@@ -1141,7 +1144,7 @@ async function pubLoad(){
   try { const r = await fetch('shelf.json?' + Date.now(), { cache: 'no-store' }); const j = r.ok ? await r.json() : [];
     books = (Array.isArray(j) ? j : []).map(fromShelf).filter(b => b.id && /^https:\/\//i.test(b.link)); }
   catch { books = []; }
-  if (gpubOn()) try { books = (await gpubList()).concat(books); } catch (e) { toast(errMsg(e)); }
+  if (gpubOn()) try { const gl = await gpubList(); gpubErr = ''; gpubCount = gl.length; books = gl.concat(books); } catch (e) { gpubErr = errMsg(e); toast(gpubErr); }
   books.sort((a, b) => b.added - a.added);
   renderWall();
 }
