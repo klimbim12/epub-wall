@@ -137,7 +137,7 @@ button{font:inherit;cursor:pointer}
   <h3 id="st">보기 링크</h3>
   <p id="sdesc" style="margin:0 0 10px;color:var(--mute)"></p>
   <input id="slink" class="search" style="width:100%;border:1px solid var(--mute)" aria-label="링크">
-  <div class="acts"><button class="ghost" id="sClose">닫기</button><button class="danger" id="sAct" style="background:#2f4bd8">복사</button></div>
+  <div class="acts" style="flex-wrap:wrap"><button class="ghost" id="sPaste">공유 링크 직접 넣기</button><button class="ghost" id="sClose">닫기</button><button class="danger" id="sAct" style="background:#2f4bd8">복사</button></div>
 </div></div>
 
 <section id="reader" class="reader" aria-label="책 읽기">
@@ -289,7 +289,7 @@ function renderWall(){
       <div class="meta"><h3>${esc(b.title)}</h3><p>${esc(b.author || '지은이 모름')}</p>
       <div class="bar"><i style="width:${p}%"></i></div><div class="row"><span>${p ? (p >= 99 ? '다 읽음' : p + '% 읽음') : '아직 안 읽음'}</span><span>${fmtSize(b.size)}</span></div></div>
       ${canEdit() ? `<button class="del" data-del="${esc(b.id)}" aria-label="${esc(b.title)} 떼어 내기">×</button>` : ''}</article>`; }).join('');
-  if (mode === 'drive-out' && OD.readOnly) h = `<div class="empty"><h2>공유받은 책장 보기</h2><p>조직(M365) 계정으로 로그인하면 이 책장을 읽을 수 있어요.<br>책을 올리거나 지울 수는 없어요.</p><div class="signs"><button class="btn" data-sign="od">원드라이브(M365)로 로그인</button></div></div>`;
+  if (mode === 'drive-out' && OD.readOnly) h = `<div class="empty"><h2>공유받은 책장 보기</h2><p>초대받은 계정으로 로그인하면 이 책장을 읽을 수 있어요.<br>책을 올리거나 지울 수는 없어요.</p><div class="signs"><button class="btn" data-sign="od">마이크로소프트 계정으로 로그인</button></div></div>`;
   else if (mode === 'drive-out') h = `<div class="empty"><h2>클라우드로 책장 열기</h2><p>책은 내 클라우드의 담벼락 전용 폴더에 보관돼요.<br>로그인하면 어느 기기에서든 같은 책장이 보여요.</p><div class="signs">${providers().map(([k, pv]) => `<button class="btn" data-sign="${k}">${pv.label}로 로그인</button>`).join('')}</div></div>`;
   else if (!books.length && !pending.length && mode !== 'loading') h = `<div class="empty">
     <svg viewBox="0 0 340 200" aria-hidden="true"><ellipse cx="170" cy="186" rx="130" ry="10" fill="rgba(0,0,0,.18)"/>
@@ -683,11 +683,13 @@ $('#fab').onclick = () => {
 let sMode = 'copy';
 function shareShow(link, err){
   $('#smodal').classList.add('on');
-  if (link){ sMode = 'copy'; $('#sdesc').textContent = '같은 조직(M365) 사람에게 이 주소를 보내 주세요. 로그인하면 책장을 읽기만 할 수 있어요.'; $('#slink').value = link; $('#slink').readOnly = true; $('#sAct').textContent = '복사'; }
-  else { sMode = 'paste'; $('#sdesc').textContent = (err ? err + ' ' : '') + '원드라이브에서 앱 → Epub-wall 폴더를 「조직 내 사용자 · 보기 가능」으로 공유한 뒤, 그 공유 링크를 여기에 붙여 넣어 주세요.'; $('#slink').value = ''; $('#slink').readOnly = false; $('#sAct').textContent = '담벼락 주소 만들기'; }
+  $('#sPaste').hidden = !link;
+  if (link){ sMode = 'copy'; $('#sdesc').textContent = '같은 조직(M365) 사람에게 이 주소를 보내 주세요. 로그인하면 책장을 읽기만 할 수 있어요. 게스트로 초대한 바깥 사람에게는 「공유 링크 직접 넣기」로 만든 주소를 보내 주세요.'; $('#slink').value = link; $('#slink').readOnly = true; $('#sAct').textContent = '복사'; }
+  else { sMode = 'paste'; $('#sdesc').textContent = (err ? err + ' ' : '') + '원드라이브에서 앱 → Epub-wall 폴더를 공유(조직 내 사용자, 또는 초대한 게스트를 「특정 사용자」로 · 보기 가능)한 뒤, 그 공유 링크를 여기에 붙여 넣어 주세요.'; $('#slink').value = ''; $('#slink').readOnly = false; $('#sAct').textContent = '담벼락 주소 만들기'; }
 }
 $('#sbtn').onclick = async () => { try { shareShow(await OD.shareLink()); } catch (e) { shareShow(null, '자동으로 링크를 만들지 못했어요.'); } };
 $('#sClose').onclick = () => $('#smodal').classList.remove('on');
+$('#sPaste').onclick = () => shareShow(null);
 $('#sAct').onclick = async () => {
   if (sMode === 'paste'){ try { shareShow(await OD.shareLink($('#slink').value.trim())); } catch (e) { toast(errMsg(e)); } return; }
   try { await navigator.clipboard.writeText($('#slink').value); toast('주소를 복사했어요'); } catch { $('#slink').select(); toast('주소를 길게 눌러 복사해 주세요'); }
