@@ -125,7 +125,8 @@ button{font:inherit;cursor:pointer}
     <button id="lbtn" class="chip gbtn" hidden>내 책장으로</button>
     <button id="ubtn" class="chip gbtn">링크로 열기</button>
     <span id="status" class="chip">불러오는 중…</span>
-    <span id="ver" class="chip" title="담벼락 버전 — 새로 고친 뒤 이 숫자가 바뀌면 최신이에요">v2.5</span>
+    <span id="used" class="chip" title="올린 책 전체 용량 / 무료 저장공간 10GB" hidden></span>
+    <span id="ver" class="chip" title="담벼락 버전 — 새로 고친 뒤 이 숫자가 바뀌면 최신이에요">v2.6</span>
   </div>
 </header>
 <main id="wall" class="wall" aria-live="polite"></main>
@@ -338,6 +339,9 @@ function renderWall(){
   $('#ubtn').textContent = mode === 'public' ? (PUB.owner && RELAY ? '+ 책 올리기' : gpubOn() ? '드라이브 폴더 열기' : '링크로 붙이기') : '링크로 열기';
   $('#sbtn').hidden = !(mode === 'drive' && P === OD && !P.readOnly);
   $('#lbtn').hidden = !(typeof OD !== 'undefined' && OD.readOnly && mode !== 'local');
+  { const tot = books.reduce((s, b) => s + (b.size || 0), 0), u = $('#used');
+    u.hidden = !tot; if (tot){ const gb = tot / 1073741824; u.textContent = `용량 ${gb >= 1 ? gb.toFixed(2) + ' GB' : Math.round(tot / 1048576) + ' MB'} / 10 GB`;
+      u.style.background = gb > 9 ? '#ff5d7a' : gb > 8 ? '#f5a623' : ''; } }
   $('#sub').textContent = books.length ? `책 ${books.length}권이 붙어 있어요 · 카드를 누르면 책장을 넘기며 읽어요` : 'EPUB 파일을 하나씩 붙여 두고, 어떤 기기에서든 책장을 넘기며 읽어요.';
 }
 function setStatus(){
@@ -1463,7 +1467,7 @@ document.addEventListener('contextmenu', e => { if (mode === 'public' && !PUB.ow
 document.addEventListener('dragstart', e => { if (mode === 'public' && !PUB.owner && e.target && /^(IMG|VIDEO)$/.test(e.target.nodeName || '')) e.preventDefault(); });
 
 /* ---------- 시작 ---------- */
-const APP_VER = 'v2.5 · 12/1';
+const APP_VER = 'v2.6 · 12/1';
 $('#ver').textContent = APP_VER;
 const use = n => (window.claude && typeof window.claude.use === 'function') ? Promise.resolve(window.claude.use(n)).catch(() => null) : Promise.resolve(null);
 async function loadLocal(){
