@@ -125,7 +125,7 @@ button{font:inherit;cursor:pointer}
     <button id="lbtn" class="chip gbtn" hidden>내 책장으로</button>
     <button id="ubtn" class="chip gbtn">링크로 열기</button>
     <span id="status" class="chip">불러오는 중…</span>
-    <span id="ver" class="chip" title="담벼락 버전 — 새로 고친 뒤 이 숫자가 바뀌면 최신이에요">v2.4</span>
+    <span id="ver" class="chip" title="담벼락 버전 — 새로 고친 뒤 이 숫자가 바뀌면 최신이에요">v2.5</span>
   </div>
 </header>
 <main id="wall" class="wall" aria-live="polite"></main>
@@ -586,6 +586,7 @@ async function renderView(i){
   await Promise.all(imgs.map(im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; setTimeout(r, 4000); })));
   try { await document.fonts.ready; } catch {}
   await setupOverlay();
+  try { setupGalleries(); } catch {}
   buildDock();
 }
 
@@ -681,6 +682,47 @@ function moPlay(i){
 }
 mo.audio.ontimeupdate = () => { const c = mo.list[mo.i]; if (c && c.e && mo.audio.currentTime >= c.e) moPlay(mo.i + 1); };
 mo.audio.onended = () => { if (mo.i >= 0) moPlay(mo.i + 1); };
+
+/* ---------- 이미지 갤러리: 한 칸에 겹치거나 숨겨진 사진 묶음을 넘겨 보기 ---------- */
+function isShown(el){ const cs = getComputedStyle(el), r = el.getBoundingClientRect(); return cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity || '1') > 0.05 && r.width > 2 && r.height > 2; }
+function iou(a, b){ const x = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)), y = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)), i = x * y; return i / (a.width * a.height + b.width * b.height - i || 1); }
+function setupGalleries(){
+  const done = new Set();
+  for (const root of roots()){
+    for (const E of [...root.querySelectorAll('*')].reverse()){ // 안쪽 묶음부터
+      if (done.has(E) || [...done].some(d => E.contains(d) || d.contains(E)) || E.closest('.ew-gal-bar')) continue;
+      const kids = [...E.children].filter(k => k.localName === 'img' || k.querySelector('img, image'));
+      if (kids.length < 2 || kids.length < E.children.length * 0.8) continue;
+      const shown = k => isShown(k) || [...k.querySelectorAll('img')].some(isShown);
+      const vis = kids.filter(shown), hid = kids.length - vis.length;
+      let gallery = false, mode = 'display';
+      if (hid >= 1 && vis.length <= 1) gallery = true;
+      else if (vis.length >= 2){
+        const box = k => { const r = k.getBoundingClientRect(); if (r.width > 2 && r.height > 2) return r; const im = [...k.querySelectorAll('img')].find(isShown); return im ? im.getBoundingClientRect() : r; };
+        const rs = vis.map(box);
+        if (rs.every(r => iou(r, rs[0]) > 0.6)){ gallery = true; mode = 'visibility'; }
+      }
+      if (!gallery) continue;
+      done.add(E);
+      let i = Math.max(0, kids.findIndex(shown));
+      const orig = kids.map(k => k.style.cssText);
+      const show = n => { i = (n + kids.length) % kids.length; kids.forEach((k, j) => {
+        k.style.cssText = orig[j];
+        if (mode === 'display'){ if (j === i){ k.style.setProperty('display', k.localName === 'img' ? 'block' : 'block', 'important'); k.style.setProperty('visibility', 'visible', 'important'); k.style.setProperty('opacity', '1', 'important'); } else k.style.setProperty('display', 'none', 'important'); }
+        else { k.style.setProperty('visibility', j === i ? 'visible' : 'hidden', 'important'); if (j === i) k.style.setProperty('opacity', '1', 'important'); }
+      }); cnt.textContent = `${i + 1} / ${kids.length}`; };
+      if (getComputedStyle(E).position === 'static') E.style.position = 'relative';
+      const sc = R.fixed && R.fx && R.fx[0] ? (vp.clientWidth / R.fx.reduce((s, p) => s + p.w, 0)) || 1 : 1, u = Math.max(1, 1 / Math.min(1, sc));
+      const bar = document.createElement('div'); bar.className = 'ew-gal-bar';
+      bar.style.cssText = `position:absolute;left:50%;bottom:${8 * u}px;transform:translateX(-50%);display:flex;align-items:center;gap:${8 * u}px;z-index:50;background:rgba(20,22,40,.62);border-radius:${30 * u}px;padding:${4 * u}px ${8 * u}px;font:700 ${15 * u}px/1 "Noto Sans KR",sans-serif;color:#fff`;
+      const mk = t => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.style.cssText = `all:unset;cursor:pointer;width:${40 * u}px;height:${40 * u}px;display:flex;align-items:center;justify-content:center;font-size:${26 * u}px;color:#fff`; return b; };
+      const prevB = mk('‹'), nextB = mk('›'), cnt = document.createElement('span');
+      prevB.setAttribute('aria-label', '이전 사진'); nextB.setAttribute('aria-label', '다음 사진');
+      prevB.onclick = e => { e.stopPropagation(); show(i - 1); }; nextB.onclick = e => { e.stopPropagation(); show(i + 1); };
+      bar.append(prevB, cnt, nextB); E.appendChild(bar); show(i);
+    }
+  }
+}
 function stopMedia(){ for (const m of mediaEls()) try { m.pause(); } catch {} if (mo.i >= 0){ mo.audio.pause(); mo.i = -1; } if (mo.hl){ mo.hl.classList.remove('ew-hl'); mo.hl = null; } }
 function buildDock(){
   const auds = mediaEls().filter(m => m.localName === 'audio');
@@ -1421,7 +1463,7 @@ document.addEventListener('contextmenu', e => { if (mode === 'public' && !PUB.ow
 document.addEventListener('dragstart', e => { if (mode === 'public' && !PUB.owner && e.target && /^(IMG|VIDEO)$/.test(e.target.nodeName || '')) e.preventDefault(); });
 
 /* ---------- 시작 ---------- */
-const APP_VER = 'v2.4 · 12/1';
+const APP_VER = 'v2.5 · 12/1';
 $('#ver').textContent = APP_VER;
 const use = n => (window.claude && typeof window.claude.use === 'function') ? Promise.resolve(window.claude.use(n)).catch(() => null) : Promise.resolve(null);
 async function loadLocal(){
