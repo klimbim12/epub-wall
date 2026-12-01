@@ -99,6 +99,11 @@ export default {
       } catch (e) { return json({ error: String(e && e.message || e) }, 502); }
     }
 
+    // 담벼락 사이트에서 온 요청에만 목록·책을 내줌 (주소창에 붙여 넣거나 링크를 퍼 나르면 막힘)
+    const ref = request.headers.get('Referer') || '';
+    const fromSite = ALLOWED_ORIGINS.includes(origin) || ALLOWED_ORIGINS.some(o => ref.startsWith(o + '/'));
+    if (!fromSite) return new Response('이 책은 「애플 전자책 결과물 모음집」 담벼락에서만 읽을 수 있어요.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+
     try {
       if (url.pathname === '/list') {
         const folder = q.get('folder') || '';
@@ -118,7 +123,7 @@ export default {
         const range = request.headers.get('Range');
         const obj = await env.LIB.get(key, range ? { range: request.headers } : undefined);
         if (!obj) return json({ error: 'not found' }, 404);
-        const h = new Headers(cors); h.set('Content-Type', 'application/epub+zip'); h.set('Accept-Ranges', 'bytes'); h.set('Cache-Control', 'private, max-age=600');
+        const h = new Headers(cors); h.set('Content-Type', 'application/epub+zip'); h.set('Accept-Ranges', 'bytes'); h.set('Cache-Control', 'no-store'); h.set('Content-Disposition', 'inline');
         if (range && obj.range) {
           const r = obj.range, off = r.suffix !== undefined ? Math.max(0, obj.size - r.suffix) : (r.offset || 0);
           const len = r.suffix !== undefined ? obj.size - off : (r.length !== undefined ? r.length : obj.size - off);
@@ -133,7 +138,7 @@ export default {
         if (!ALLOWED_FOLDERS.includes(folder)) return json({ error: 'folder not allowed' }, 403);
         const h = new Headers(cors);
         h.set('Content-Type', 'application/epub+zip');
-        h.set('Cache-Control', 'private, max-age=600');
+        h.set('Cache-Control', 'no-store'); h.set('Content-Disposition', 'inline');
 
         // 1) 보관해 둔 책이 있으면 바로 내보내기
         if (env && env.BOOKS) {
