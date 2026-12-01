@@ -124,7 +124,7 @@ button{font:inherit;cursor:pointer}
     <button id="lbtn" class="chip gbtn" hidden>내 책장으로</button>
     <button id="ubtn" class="chip gbtn">링크로 열기</button>
     <span id="status" class="chip">불러오는 중…</span>
-    <span id="ver" class="chip" title="담벼락 버전 — 새로 고친 뒤 이 숫자가 바뀌면 최신이에요">v2.1</span>
+    <span id="ver" class="chip" title="담벼락 버전 — 새로 고친 뒤 이 숫자가 바뀌면 최신이에요">v2.2</span>
   </div>
 </header>
 <main id="wall" class="wall" aria-live="polite"></main>
@@ -237,8 +237,8 @@ const tag = (d, n) => [...d.getElementsByTagNameNS('*', n)];
 const MIME = {jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',gif:'image/gif',webp:'image/webp',svg:'image/svg+xml'};
 
 async function openEpub(buf){
-  if (!window.JSZip) throw new Error('압축 도구를 불러오지 못했어요. 새로고침해 주세요');
-  const zip = await JSZip.loadAsync(buf);
+  if (!(buf && buf.remote) && !window.JSZip) throw new Error('압축 도구를 불러오지 못했어요. 새로고침해 주세요');
+  const zip = buf && buf.remote ? buf : await JSZip.loadAsync(buf);
   const keys = Object.keys(zip.files);
   const file = p => zip.file(p) || zip.file(keys.find(k => k.toLowerCase() === (p||'').toLowerCase()) || '\u0000');
   const cont = file('META-INF/container.xml');
@@ -397,6 +397,7 @@ const linkId = url => { let h = 0; for (const c of url) h = (h * 31 + c.codePoin
 function openLink(url){ url = url.trim(); if (!/^https:\/\//i.test(url)) return toast('https:// 로 시작하는 링크를 넣어 주세요'); openBook(null, { id: linkId(url), title: '링크로 연 책', link: url, chunks: [] }); }
 async function getBytes(b){
   try { const c = await idb.get('files', b.id); if (c) return c; } catch {}
+  if (b.lib && b.size > BIG_BOOK && canStream()) try { return await openRemoteZip(libUrl(b)); } catch {}
   if (b.gd){ const buf = await gpubBytes(b); try { await idb.put('files', b.id, buf); } catch {} return buf; }
   if (b.link){ const buf = await fetchLink(b.link); try { await idb.put('files', b.id, buf); } catch {} return buf; }
   if (mode === 'drive'){ const buf = await P.bytes(b); try { await idb.put('files', b.id, buf); } catch {} return buf; }
@@ -1125,7 +1126,83 @@ async function gpubList(){
       color: COLORS.includes(d.col) ? d.col : COLORS[[...String(f.id)].reduce((s, c) => s + c.charCodeAt(0), 0) % COLORS.length], coverPath: coverOk(d.cover), size: Number(f.size) || 0, added: Date.parse(f.createdTime) || 0, chunks: [] };
   });
 }
+/* ---------- 큰 책: 필요한 부분만 받아 읽기 (ZIP을 Range 요청으로 조금씩) ---------- */
+const BIG_BOOK = 40 * 1024 * 1024; // 이보다 큰 보관함 책은 통째로 받지 않음
+const canStream = () => typeof DecompressionStream !== 'undefined';
+async function rangeGet(url, start, end){ // [start, end] 포함
+  const r = await fetch(url, { headers: { Range: `bytes=${start}-${end}` } });
+  if (r.status !== 206 && r.status !== 200) throw new Error('책 일부를 받지 못했어요 (' + r.status + ')');
+  const buf = new Uint8Array(await r.arrayBuffer());
+  if (r.status === 200) return buf.subarray(start, end + 1); // 서버가 전체를 준 경우
+  return buf;
+}
+async function inflateRaw(u8){
+  const s = new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(s).arrayBuffer());
+}
+const b64ofU8 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
+async function openRemoteZip(url){
+  // 1) 끝부분에서 중앙 목록 위치 찾기
+  const r0 = await fetch(url, { headers: { Range: 'bytes=-66000' } });
+  if (r0.status !== 206) throw new Error('나눠 받기를 지원하지 않아요');
+  const total = Number(((r0.headers.get('Content-Range') || '').split('/')[1]) || 0);
+  const tail = new Uint8Array(await r0.arrayBuffer()), tailStart = total - tail.length;
+  const dv = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
+  let e = -1; for (let i = tail.length - 22; i >= 0; i--) if (dv.getUint32(i, true) === 0x06054b50){ e = i; break; }
+  if (e < 0) throw new Error('EPUB 목록을 찾지 못했어요');
+  let cdSize = dv.getUint32(e + 12, true), cdOff = dv.getUint32(e + 16, true);
+  if (cdOff === 0xffffffff || cdSize === 0xffffffff){ // ZIP64
+    const loc = e - 20; if (loc < 0 || dv.getUint32(loc, true) !== 0x07064b50) throw new Error('EPUB 목록을 찾지 못했어요');
+    const z64 = Number(dv.getBigUint64(loc + 8, true));
+    const rec = z64 >= tailStart ? tail.subarray(z64 - tailStart, z64 - tailStart + 56) : await rangeGet(url, z64, z64 + 55);
+    const rv = new DataView(rec.buffer, rec.byteOffset, rec.byteLength);
+    cdSize = Number(rv.getBigUint64(40, true)); cdOff = Number(rv.getBigUint64(48, true));
+  }
+  // 2) 중앙 목록 읽기
+  const cd = cdOff >= tailStart ? tail.subarray(cdOff - tailStart, cdOff - tailStart + cdSize) : await rangeGet(url, cdOff, cdOff + cdSize - 1);
+  const cv = new DataView(cd.buffer, cd.byteOffset, cd.byteLength), td = new TextDecoder();
+  const files = {};
+  for (let p = 0; p + 46 <= cd.length && cv.getUint32(p, true) === 0x02014b50;){
+    const method = cv.getUint16(p + 10, true); let csize = cv.getUint32(p + 20, true), usize = cv.getUint32(p + 24, true);
+    const nlen = cv.getUint16(p + 28, true), xlen = cv.getUint16(p + 30, true), clen = cv.getUint16(p + 32, true);
+    let off = cv.getUint32(p + 42, true);
+    const name = td.decode(cd.subarray(p + 46, p + 46 + nlen));
+    for (let x = p + 46 + nlen; x + 4 <= p + 46 + nlen + xlen;){ // ZIP64 크기·위치
+      const id = cv.getUint16(x, true), sz = cv.getUint16(x + 2, true);
+      if (id === 1){ let q = x + 4; if (usize === 0xffffffff){ usize = Number(cv.getBigUint64(q, true)); q += 8; } if (csize === 0xffffffff){ csize = Number(cv.getBigUint64(q, true)); q += 8; } if (off === 0xffffffff){ off = Number(cv.getBigUint64(q, true)); } }
+      x += 4 + sz;
+    }
+    if (!name.endsWith('/')) files[name] = { name, method, csize, usize, off };
+    p += 46 + nlen + xlen + clen;
+  }
+  // 3) 파일 하나 꺼내기 (작은 파일은 기억해 둠)
+  const memo = new Map();
+  async function bytesOf(f){
+    if (memo.has(f.name)) return memo.get(f.name);
+    let chunk = await rangeGet(url, f.off, f.off + 30 + 512 + f.csize - 1 < total ? f.off + 30 + 512 + f.csize - 1 : total - 1);
+    const lv = new DataView(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+    if (lv.getUint32(0, true) !== 0x04034b50) throw new Error('책 파일이 손상됐어요');
+    const start = 30 + lv.getUint16(26, true) + lv.getUint16(28, true);
+    if (start + f.csize > chunk.length) chunk = await rangeGet(url, f.off, f.off + start + f.csize - 1);
+    let data = chunk.subarray(start, start + f.csize);
+    if (f.method === 8) data = await inflateRaw(data); else if (f.method !== 0) throw new Error('지원하지 않는 압축 방식이에요');
+    if (data.length < 2 * 1024 * 1024) memo.set(f.name, data);
+    return data;
+  }
+  const entry = f => ({ name: f.name, async async(type){
+    const u8 = await bytesOf(f);
+    if (type === 'string') return new TextDecoder().decode(u8);
+    if (type === 'arraybuffer') return u8.slice().buffer;
+    if (type === 'blob') return new Blob([u8]);
+    if (type === 'base64') return b64ofU8(u8);
+    if (type === 'uint8array') return u8;
+    throw new Error('type');
+  } });
+  return { remote: true, size: total, files, file: n => files[n] ? entry(files[n]) : null };
+}
+
 // Cloudflare R2 책 보관 버킷(LIB)에 직접 올린 책
+const libUrl = b => RELAY + 'lib/file?key=' + encodeURIComponent(b.lib);
 const libId = key => { let h = 0; for (const c of key) h = (h * 31 + c.codePointAt(0)) >>> 0; return 'r' + h.toString(36); };
 async function libList(){
   const r = await fetch(RELAY + 'lib'); if (!r.ok) return [];
@@ -1229,6 +1306,7 @@ async function gpubEnrich(){
     $('#status').textContent = `표지 정리 중 ${++done}/${todo.length}`;
     try {
       let buf = null; try { buf = await idb.get('files', b.id); } catch {}
+      if (!buf && b.lib && b.size > BIG_BOOK && canStream()) try { buf = await openRemoteZip(libUrl(b)); } catch {}
       if (!buf){ buf = await gpubBytes(b); try { await idb.put('files', b.id, buf); } catch {} }
       const info = await openEpub(buf), d = { t: (info.title || b.title).slice(0, 200), a: (info.author || '').slice(0, 120), col: b.color, v: 3 };
       let cb = null; try { cb = await snapFirstPage(info); } catch {}
@@ -1314,7 +1392,7 @@ document.addEventListener('contextmenu', e => { if (mode === 'public' && !PUB.ow
 document.addEventListener('dragstart', e => { if (mode === 'public' && !PUB.owner && e.target && /^(IMG|VIDEO)$/.test(e.target.nodeName || '')) e.preventDefault(); });
 
 /* ---------- 시작 ---------- */
-const APP_VER = 'v2.1 · 12/1';
+const APP_VER = 'v2.2 · 12/1';
 $('#ver').textContent = APP_VER;
 const use = n => (window.claude && typeof window.claude.use === 'function') ? Promise.resolve(window.claude.use(n)).catch(() => null) : Promise.resolve(null);
 async function loadLocal(){

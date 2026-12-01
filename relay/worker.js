@@ -62,8 +62,8 @@ export default {
     const cors = {
       'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
       'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'X-GH-Token, Content-Type',
-      'Access-Control-Expose-Headers': 'X-Relay-Cache',
+      'Access-Control-Allow-Headers': 'X-GH-Token, Content-Type, Range',
+      'Access-Control-Expose-Headers': 'X-Relay-Cache, Content-Range, Content-Length, Accept-Ranges',
       'Vary': 'Origin',
     };
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors });
@@ -114,9 +114,18 @@ export default {
       if (url.pathname === '/lib/file') {
         const key = q.get('key') || '';
         if (!env || !env.LIB || !/\.epub$/i.test(key)) return json({ error: 'not found' }, 404);
-        const obj = await env.LIB.get(key);
+        // Range 요청을 받으면 책의 그 부분만 보냄 (큰 책을 필요한 쪽만 받아 읽기)
+        const range = request.headers.get('Range');
+        const obj = await env.LIB.get(key, range ? { range: request.headers } : undefined);
         if (!obj) return json({ error: 'not found' }, 404);
-        const h = new Headers(cors); h.set('Content-Type', 'application/epub+zip'); h.set('Content-Length', String(obj.size)); h.set('Cache-Control', 'private, max-age=600');
+        const h = new Headers(cors); h.set('Content-Type', 'application/epub+zip'); h.set('Accept-Ranges', 'bytes'); h.set('Cache-Control', 'private, max-age=600');
+        if (range && obj.range) {
+          const r = obj.range, off = r.suffix !== undefined ? Math.max(0, obj.size - r.suffix) : (r.offset || 0);
+          const len = r.suffix !== undefined ? obj.size - off : (r.length !== undefined ? r.length : obj.size - off);
+          h.set('Content-Range', `bytes ${off}-${off + len - 1}/${obj.size}`); h.set('Content-Length', String(len));
+          return new Response(obj.body, { status: 206, headers: h });
+        }
+        h.set('Content-Length', String(obj.size));
         return new Response(obj.body, { headers: h });
       }
       if (url.pathname === '/file') {
