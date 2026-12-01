@@ -25,6 +25,7 @@ button{font:inherit;cursor:pointer}
 .tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .search{height:44px;border-radius:22px;border:0;padding:0 18px;font-size:16px;width:min(260px,70vw);background:rgba(255,255,255,.95);color:#17193a}
 .signs{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.chip.gbtn#ubtn{background:#ff6f9f;color:#fff}
 .chip.gbtn{border:0;height:44px;padding:0 16px;font-size:14px;background:#fff;color:#2f4bd8;font-weight:700;cursor:pointer}
 .chip{font-size:13px;padding:6px 12px;border-radius:99px;background:rgba(255,255,255,.16);color:var(--on);white-space:nowrap}
 .wall{max-width:1320px;margin:0 auto;padding:18px max(5vw,16px) 120px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(190px,42vw),1fr));gap:clamp(14px,2vw,22px);align-items:start}
@@ -123,7 +124,7 @@ button{font:inherit;cursor:pointer}
     <button id="lbtn" class="chip gbtn" hidden>내 책장으로</button>
     <button id="ubtn" class="chip gbtn">링크로 열기</button>
     <span id="status" class="chip">불러오는 중…</span>
-    <span id="ver" class="chip" title="담벼락 버전 — 새로 고친 뒤 이 숫자가 바뀌면 최신이에요">v2.0</span>
+    <span id="ver" class="chip" title="담벼락 버전 — 새로 고친 뒤 이 숫자가 바뀌면 최신이에요">v2.1</span>
   </div>
 </header>
 <main id="wall" class="wall" aria-live="polite"></main>
@@ -323,7 +324,7 @@ function renderWall(){
   $('#fab').hidden = !canEdit();
   $('#gbtn').hidden = !(mode === 'drive' && P && P.pick);
   $('#ubtn').hidden = mode === 'public' && !PUB.owner;
-  $('#ubtn').textContent = mode === 'public' ? (gpubOn() ? '드라이브 폴더 열기' : '링크로 붙이기') : '링크로 열기';
+  $('#ubtn').textContent = mode === 'public' ? (PUB.owner && RELAY ? '+ 책 올리기' : gpubOn() ? '드라이브 폴더 열기' : '링크로 붙이기') : '링크로 열기';
   $('#sbtn').hidden = !(mode === 'drive' && P === OD && !P.readOnly);
   $('#lbtn').hidden = !(typeof OD !== 'undefined' && OD.readOnly && mode !== 'local');
   $('#sub').textContent = books.length ? `책 ${books.length}권이 붙어 있어요 · 카드를 누르면 책장을 넘기며 읽어요` : 'EPUB 파일을 하나씩 붙여 두고, 어떤 기기에서든 책장을 넘기며 읽어요.';
@@ -755,6 +756,7 @@ $('#sAct').onclick = async () => {
   try { await navigator.clipboard.writeText($('#slink').value); toast('주소를 복사했어요'); } catch { $('#slink').select(); toast('주소를 길게 눌러 복사해 주세요'); }
 };
 $('#ubtn').onclick = () => {
+  if (mode === 'public' && PUB.owner && RELAY){ $('#file').click(); return; }
   if (mode === 'public' && gpubOn()){ window.open('https://drive.google.com/drive/folders/' + GPUB.folderId, '_blank', 'noopener'); return; }
   const pub = mode === 'public';
   $('#ut').textContent = pub ? '링크로 책 붙이기' : '링크로 책 열기';
@@ -1312,7 +1314,7 @@ document.addEventListener('contextmenu', e => { if (mode === 'public' && !PUB.ow
 document.addEventListener('dragstart', e => { if (mode === 'public' && !PUB.owner && e.target && /^(IMG|VIDEO)$/.test(e.target.nodeName || '')) e.preventDefault(); });
 
 /* ---------- 시작 ---------- */
-const APP_VER = 'v2.0 · 11/30';
+const APP_VER = 'v2.1 · 12/1';
 $('#ver').textContent = APP_VER;
 const use = n => (window.claude && typeof window.claude.use === 'function') ? Promise.resolve(window.claude.use(n)).catch(() => null) : Promise.resolve(null);
 async function loadLocal(){
