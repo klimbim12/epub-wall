@@ -119,11 +119,12 @@
   "cover": "covers/r1eow75y.jpg"
  },
  "r1k3tqe4": {
-  "t": "2026_우리 42 시집(4학년 2반)",
-  "a": "하수민",
+  "t": "2026학년도 우리 사이 시화집",
+  "a": "4학년 2반",
   "col": "#ffe9a8",
   "v": 3,
   "tries": 1,
-  "cover": "covers/r1k3tqe4.jpg"
+  "cover": "covers/r1k3tqe4.jpg",
+  "edited": true
  }
 }
