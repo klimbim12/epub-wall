@@ -124,7 +124,7 @@ button{font:inherit;cursor:pointer}
     <button id="lbtn" class="chip gbtn" hidden>내 책장으로</button>
     <button id="ubtn" class="chip gbtn">링크로 열기</button>
     <span id="status" class="chip">불러오는 중…</span>
-    <span id="ver" class="chip" title="담벼락 버전 — 새로 고친 뒤 이 숫자가 바뀌면 최신이에요">v2.2</span>
+    <span id="ver" class="chip" title="담벼락 버전 — 새로 고친 뒤 이 숫자가 바뀌면 최신이에요">v2.3</span>
   </div>
 </header>
 <main id="wall" class="wall" aria-live="polite"></main>
@@ -1089,7 +1089,7 @@ async function cloudInit(){
 /* ---------- 구글 드라이브 공개 폴더 (로그인 없이 보기) ---------- */
 // apiKey: 구글 클라우드에서 만든 API 키 (Drive API만, 이 사이트에서만 쓰도록 제한)
 // folderId: '링크가 있는 모든 사용자 · 뷰어'로 공유한 드라이브 폴더 ID
-const GPUB = { apiKey: 'AIzaSyC8jX23uPPeWBPQIYRGvGenqZv-6aON8nY', folderId: '1o9yWtKYFFDPkdc8Gle6yhBtqjELMuQru' };
+const GPUB = { apiKey: '', folderId: '' }; // 구글 드라이브 연결 끔 (책은 R2 보관함 사용)
 const gpubOn = () => !!(GPUB.folderId && (GPUB.apiKey || RELAY));
 const GAPI = 'https://www.googleapis.com/drive/v3/files';
 let gmeta = {}, gpubErr = '', gpubCount = -1, gpubAll = 0, gVia = 'api';
@@ -1392,7 +1392,7 @@ document.addEventListener('contextmenu', e => { if (mode === 'public' && !PUB.ow
 document.addEventListener('dragstart', e => { if (mode === 'public' && !PUB.owner && e.target && /^(IMG|VIDEO)$/.test(e.target.nodeName || '')) e.preventDefault(); });
 
 /* ---------- 시작 ---------- */
-const APP_VER = 'v2.2 · 12/1';
+const APP_VER = 'v2.3 · 12/1';
 $('#ver').textContent = APP_VER;
 const use = n => (window.claude && typeof window.claude.use === 'function') ? Promise.resolve(window.claude.use(n)).catch(() => null) : Promise.resolve(null);
 async function loadLocal(){
