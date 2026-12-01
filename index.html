@@ -41,6 +41,8 @@ button{font:inherit;cursor:pointer}
 .row{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);margin-top:6px;white-space:nowrap}
 .del{position:absolute;top:8px;right:8px;width:36px;height:36px;border-radius:50%;border:0;background:rgba(20,22,50,.62);color:#fff;font-size:18px;line-height:1;opacity:0;transition:opacity .15s}
 .card:hover .del,.card:focus-within .del{opacity:1}
+.wall.arrange .card[data-id]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;cursor:grab}.wall.arrange .card img{-webkit-user-drag:none;pointer-events:none}
+.card.ph{opacity:.28;outline:3px dashed rgba(255,255,255,.9);outline-offset:-3px}.card.ghost{position:fixed;z-index:80;pointer-events:none;margin:0;transform:rotate(3deg) scale(1.04);box-shadow:0 22px 50px rgba(0,0,0,.45);transition:none;cursor:grabbing}
 .del.edit{right:52px;font-size:16px}@media(hover:none){.del{opacity:.85}}
 .pend .cv{display:flex;align-items:center;justify-content:center;background:linear-gradient(110deg,#e8eaf6 30%,#f6f7ff 50%,#e8eaf6 70%);background-size:200% 100%;animation:sh 1.2s linear infinite;color:#4a4f7a;font-size:14px;padding:12px;text-align:center}
 @keyframes sh{to{background-position:-200% 0}}
@@ -126,7 +128,7 @@ button{font:inherit;cursor:pointer}
     <button id="ubtn" class="chip gbtn">링크로 열기</button>
     <span id="status" class="chip">불러오는 중…</span>
     <span id="used" class="chip" title="올린 책 전체 용량 / 무료 저장공간 10GB" hidden></span>
-    <span id="ver" class="chip" title="담벼락 버전 — 새로 고친 뒤 이 숫자가 바뀌면 최신이에요">v2.6</span>
+    <span id="ver" class="chip" title="담벼락 버전 — 새로 고친 뒤 이 숫자가 바뀌면 최신이에요">v2.7</span>
   </div>
 </header>
 <main id="wall" class="wall" aria-live="polite"></main>
@@ -332,7 +334,7 @@ function renderWall(){
     ${mode === 'public' && gpubOn() && PUB.owner ? `<p style="background:rgba(0,0,0,.18);padding:10px 14px;border-radius:10px;display:inline-block">${gpubErr ? '드라이브 연결 오류: ' + esc(gpubErr) : `드라이브 폴더 연결됨 (${gVia === 'relay' ? '중계 서버' : 'API 키'}) · 폴더 안 파일 ${gpubAll}개 중 EPUB ${Math.max(0, gpubCount)}개`}</p><br>` : ''}
     ${canEdit() ? `<button class="btn" id="pick">${mode === 'public' ? (RELAY ? '+ 책 올리기' : '링크로 붙이기') : 'EPUB 고르기'}</button>` : ''}</div>`;
   else if (!list.length && !pending.length && books.length) h = `<div class="empty"><h2>찾는 책이 없어요</h2><p>다른 낱말로 찾아보세요.</p></div>`;
-  $('#wall').innerHTML = h;
+  $('#wall').innerHTML = h; $('#wall').classList.toggle('arrange', canArrange());
   $('#fab').hidden = !canEdit();
   $('#gbtn').hidden = !(mode === 'drive' && P && P.pick);
   $('#ubtn').hidden = mode === 'public' && !PUB.owner;
@@ -1420,8 +1422,65 @@ async function pubLoad(){
   if (gpubOn()) try { await loadMeta(); const gl = await gpubList(); gpubErr = ''; gpubCount = gl.length; books = gl.concat(books); } catch (e) { gpubErr = errMsg(e); toast(gpubErr); }
   if (RELAY) try { if (!gpubOn()) await loadMeta(); books = (await libList()).concat(books); } catch {}
   books.sort((a, b) => b.added - a.added);
+  applyOrder();
   renderWall();
 }
+// 관리자가 끌어 놓은 순서(meta.json의 _order). 순서에 없는 새 책은 맨 앞에
+function applyOrder(){
+  const o = Array.isArray(gmeta && gmeta._order) ? gmeta._order : []; if (!o.length) return;
+  const pos = new Map(o.map((id, i) => [id, i]));
+  books = books.filter(b => !pos.has(b.id)).concat(books.filter(b => pos.has(b.id)).sort((a, b) => pos.get(a.id) - pos.get(b.id)));
+}
+let orderTimer = null;
+function saveOrder(){
+  gmeta._order = books.map(b => b.id); clearTimeout(orderTimer);
+  orderTimer = setTimeout(async () => {
+    try { const cur = await ghGet('meta.json'); let latest = {}; if (cur) try { latest = JSON.parse(decodeURIComponent(escape(atob(cur.content.replace(/\n/g, ''))))); } catch {}
+      latest._order = gmeta._order; gmeta = { ...latest, ...gmeta, _order: latest._order };
+      await ghPut('meta.json', txtb64(JSON.stringify(latest, null, 1)), '책 순서 바꾸기', cur && cur.sha); toast('순서를 저장했어요. 다른 사람에게는 1~2분 뒤에 보여요'); }
+    catch (e) { toast(errMsg(e)); }
+  }, 900);
+}
+/* 관리 모드: 카드를 끌어 자리 옮기기 (마우스는 바로, 터치는 꾹 눌렀다가) */
+function canArrange(){ return mode === 'public' && PUB.owner && !query; }
+let drag = null, dragJust = 0;
+function dragBegin(){
+  const c = drag.card, r = c.getBoundingClientRect(), g = c.cloneNode(true);
+  g.classList.add('ghost'); g.style.width = r.width + 'px'; g.style.height = r.height + 'px'; g.style.left = r.left + 'px'; g.style.top = r.top + 'px';
+  document.body.appendChild(g); c.classList.add('ph'); drag.on = true; drag.g = g; drag.dx = drag.x - r.left; drag.dy = drag.y - r.top;
+  if (navigator.vibrate) try { navigator.vibrate(15); } catch {}
+}
+function dragMove(x, y){
+  const d = drag; d.g.style.left = (x - d.dx) + 'px'; d.g.style.top = (y - d.dy) + 'px';
+  const el = document.elementFromPoint(x, y), t = el && el.closest('.card[data-id]');
+  if (t && t !== d.card && !t.classList.contains('ghost')){ const r = t.getBoundingClientRect(); $('#wall').insertBefore(d.card, x < r.left + r.width / 2 ? t : t.nextSibling); }
+  if (y < 60) scrollBy(0, -12); else if (y > innerHeight - 60) scrollBy(0, 12);
+}
+function dragEnd(){
+  const d = drag; drag = null; clearTimeout(d && d.t); if (!d || !d.on) return;
+  d.g.remove(); d.card.classList.remove('ph'); dragJust = Date.now();
+  const ids = [...$('#wall').querySelectorAll('.card[data-id]')].map(c => c.dataset.id), pos = new Map(ids.map((id, i) => [id, i]));
+  const before = books.map(b => b.id).join();
+  books.sort((a, b) => (pos.has(a.id) ? pos.get(a.id) : 1e9) - (pos.has(b.id) ? pos.get(b.id) : 1e9));
+  renderWall(); if (books.map(b => b.id).join() !== before) saveOrder();
+}
+$('#wall').addEventListener('pointerdown', e => {
+  if (!canArrange() || e.button > 0 || e.target.closest('button')) return;
+  const c = e.target.closest('.card[data-id]'); if (!c) return;
+  drag = { card: c, x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse', on: false };
+  if (drag.touch) drag.t = setTimeout(() => { if (drag && !drag.on) dragBegin(); }, 380);
+});
+addEventListener('pointermove', e => {
+  if (!drag) return;
+  if (!drag.on){ const m = Math.hypot(e.clientX - drag.x, e.clientY - drag.y);
+    if (drag.touch){ if (m > 10){ clearTimeout(drag.t); drag = null; } return; }
+    if (m < 6) return; dragBegin(); }
+  e.preventDefault(); dragMove(e.clientX, e.clientY);
+});
+addEventListener('touchmove', e => { if (drag && drag.on){ e.preventDefault(); const t = e.touches[0]; dragMove(t.clientX, t.clientY); } }, { passive: false });
+addEventListener('pointerup', dragEnd); addEventListener('pointercancel', () => { if (drag && drag.on && drag.touch) return; dragEnd(); }); addEventListener('touchend', () => { if (drag) dragEnd(); }); addEventListener('touchcancel', () => { if (drag) dragEnd(); });
+$('#wall').addEventListener('contextmenu', e => { if (canArrange() && e.target.closest('.card[data-id]')) e.preventDefault(); });
+$('#wall').addEventListener('click', e => { if (Date.now() - dragJust < 400){ e.stopPropagation(); e.preventDefault(); } }, true);
 async function pubCheckOwner(){
   if (!PUB.token) return (PUB.owner = false);
   try { const j = await (await gh('')).json(); PUB.owner = !!(j.permissions && j.permissions.push); } catch (e) { PUB.owner = false; toast(errMsg(e)); }
@@ -1467,7 +1526,7 @@ document.addEventListener('contextmenu', e => { if (mode === 'public' && !PUB.ow
 document.addEventListener('dragstart', e => { if (mode === 'public' && !PUB.owner && e.target && /^(IMG|VIDEO)$/.test(e.target.nodeName || '')) e.preventDefault(); });
 
 /* ---------- 시작 ---------- */
-const APP_VER = 'v2.6 · 12/1';
+const APP_VER = 'v2.7 · 12/1';
 $('#ver').textContent = APP_VER;
 const use = n => (window.claude && typeof window.claude.use === 'function') ? Promise.resolve(window.claude.use(n)).catch(() => null) : Promise.resolve(null);
 async function loadLocal(){
