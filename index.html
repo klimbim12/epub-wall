@@ -316,9 +316,9 @@ function renderWall(){
     ${[60,80,100,120,140].map(y => `<path d="M52 ${y} C90 ${y-8} 130 ${y-8} 152 ${y}" stroke="#c9cce6" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M188 ${y} C222 ${y-8} 262 ${y-8} 290 ${y}" stroke="#d6d8ee" stroke-width="5" fill="none" stroke-linecap="round"/>`).join('')}
     <path d="M170 40 C200 10 246 4 268 14 L258 120 C236 112 196 118 170 150Z" fill="#ff6f9f"/><circle cx="292" cy="40" r="14" fill="#ffe9a8"/></svg>
     <h2>${canEdit() ? '첫 EPUB을 붙여 보세요' : '아직 붙은 책이 없어요'}</h2>
-    <p>${canEdit() ? (mode === 'public' ? (gpubOn() ? '오른쪽 아래 + 버튼으로 EPUB을 책 보관함에 올리거나, 구글 드라이브 공유 폴더에 넣으면 여기 나타나요.' : '웹디스크 같은 곳의 EPUB 공유 링크를 붙이면 누구나 이 책장에서 읽을 수 있어요.') : '파일을 이 화면에 끌어다 놓거나 아래 버튼을 눌러요. 여러 권을 한꺼번에 골라도 돼요.') : '책장 주인이 책을 붙이면 여기에 보여요.'}</p>
+    <p>${canEdit() ? (mode === 'public' ? (RELAY ? '「+ 책 올리기」로 EPUB을 책 보관함에 올리면 누구나 로그인 없이 읽을 수 있어요. 여러 권을 한꺼번에 골라도 돼요.' : '웹디스크 같은 곳의 EPUB 공유 링크를 붙이면 누구나 이 책장에서 읽을 수 있어요.') : '파일을 이 화면에 끌어다 놓거나 아래 버튼을 눌러요. 여러 권을 한꺼번에 골라도 돼요.') : '책장 주인이 책을 붙이면 여기에 보여요.'}</p>
     ${mode === 'public' && gpubOn() && PUB.owner ? `<p style="background:rgba(0,0,0,.18);padding:10px 14px;border-radius:10px;display:inline-block">${gpubErr ? '드라이브 연결 오류: ' + esc(gpubErr) : `드라이브 폴더 연결됨 (${gVia === 'relay' ? '중계 서버' : 'API 키'}) · 폴더 안 파일 ${gpubAll}개 중 EPUB ${Math.max(0, gpubCount)}개`}</p><br>` : ''}
-    ${canEdit() ? `<button class="btn" id="pick">${mode === 'public' ? (gpubOn() ? '드라이브 폴더 열기' : '링크로 붙이기') : 'EPUB 고르기'}</button>` : ''}</div>`;
+    ${canEdit() ? `<button class="btn" id="pick">${mode === 'public' ? (RELAY ? '+ 책 올리기' : '링크로 붙이기') : 'EPUB 고르기'}</button>` : ''}</div>`;
   else if (!list.length && !pending.length && books.length) h = `<div class="empty"><h2>찾는 책이 없어요</h2><p>다른 낱말로 찾아보세요.</p></div>`;
   $('#wall').innerHTML = h;
   $('#fab').hidden = !canEdit();
