@@ -40,7 +40,8 @@ button{font:inherit;cursor:pointer}
 .bar{height:6px;border-radius:3px;background:light-dark(#eceef8,#353c66);overflow:hidden}.bar i{display:block;height:100%;background:var(--pink);border-radius:3px}
 .row{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);margin-top:6px;white-space:nowrap}
 .del{position:absolute;top:8px;right:8px;width:36px;height:36px;border-radius:50%;border:0;background:rgba(20,22,50,.62);color:#fff;font-size:18px;line-height:1;opacity:0;transition:opacity .15s}
-.card:hover .del,.card:focus-within .del{opacity:1}@media(hover:none){.del{opacity:.85}}
+.card:hover .del,.card:focus-within .del{opacity:1}
+.del.edit{right:52px;font-size:16px}@media(hover:none){.del{opacity:.85}}
 .pend .cv{display:flex;align-items:center;justify-content:center;background:linear-gradient(110deg,#e8eaf6 30%,#f6f7ff 50%,#e8eaf6 70%);background-size:200% 100%;animation:sh 1.2s linear infinite;color:#4a4f7a;font-size:14px;padding:12px;text-align:center}
 @keyframes sh{to{background-position:-200% 0}}
 .empty{grid-column:1/-1;text-align:center;color:var(--on);padding:30px 16px 40px}
@@ -124,7 +125,7 @@ button{font:inherit;cursor:pointer}
     <button id="lbtn" class="chip gbtn" hidden>내 책장으로</button>
     <button id="ubtn" class="chip gbtn">링크로 열기</button>
     <span id="status" class="chip">불러오는 중…</span>
-    <span id="ver" class="chip" title="담벼락 버전 — 새로 고친 뒤 이 숫자가 바뀌면 최신이에요">v2.3</span>
+    <span id="ver" class="chip" title="담벼락 버전 — 새로 고친 뒤 이 숫자가 바뀌면 최신이에요">v2.4</span>
   </div>
 </header>
 <main id="wall" class="wall" aria-live="polite"></main>
@@ -156,6 +157,15 @@ button{font:inherit;cursor:pointer}
   <p id="adesc" style="margin:0 0 10px;color:var(--mute)"></p>
   <input id="atok" class="search" type="password" style="width:100%;border:1px solid var(--mute)" placeholder="github_pat_…" aria-label="관리 토큰" autocomplete="off">
   <div class="acts" style="flex-wrap:wrap"><button class="ghost" id="aOut">관리 끝내기</button><button class="ghost" id="aClose">닫기</button><button class="danger" id="aOk" style="background:#2f4bd8">관리 시작</button></div>
+</div></div>
+
+<div id="emodal" class="modal"><div class="box" role="dialog" aria-modal="true" aria-labelledby="et">
+  <h3 id="et">책 이름 고치기</h3>
+  <label style="display:block;font-size:13px;color:var(--mute);margin:8px 0 4px" for="etitle">제목</label>
+  <input id="etitle" class="search" style="width:100%;border:1px solid var(--mute)" maxlength="200">
+  <label style="display:block;font-size:13px;color:var(--mute);margin:12px 0 4px" for="eauthor">지은이</label>
+  <input id="eauthor" class="search" style="width:100%;border:1px solid var(--mute)" maxlength="120">
+  <div class="acts"><button class="ghost" id="eNo">취소</button><button class="danger" id="eYes" style="background:#2f4bd8">저장</button></div>
 </div></div>
 
 <section id="reader" class="reader" aria-label="책 읽기">
@@ -306,6 +316,7 @@ function renderWall(){
       <div class="cv">${s ? `<img src="${esc(s)}" alt="" loading="lazy">` : `<div class="gen" style="background:${b.color}">${esc(b.title)}</div>`}</div>
       <div class="meta"><h3>${esc(b.title)}</h3><p>${esc(b.author || '지은이 모름')}</p>
       <div class="bar"><i style="width:${p}%"></i></div><div class="row"><span>${p ? (p >= 99 ? '다 읽음' : p + '% 읽음') : '아직 안 읽음'}</span><span>${fmtSize(b.size)}</span></div></div>
+      ${mode === 'public' && PUB.owner && b.gd ? `<button class="del edit" data-edit="${esc(b.id)}" aria-label="${esc(b.title)} 이름 고치기">✎</button>` : ''}
       ${canEdit() && (!b.gd || b.lib) ? `<button class="del" data-del="${esc(b.id)}" aria-label="${esc(b.title)} 떼어 내기">×</button>` : ''}</article>`; }).join('');
   if (mode === 'drive-out' && OD.readOnly) h = `<div class="empty"><h2>공유받은 책장 보기</h2><p>초대받은 계정으로 로그인하면 이 책장을 읽을 수 있어요.<br>책을 올리거나 지울 수는 없어요.</p><div class="signs"><button class="btn" data-sign="od">마이크로소프트 계정으로 로그인</button></div></div>`;
   else if (mode === 'drive-out') h = `<div class="empty"><h2>클라우드로 책장 열기</h2><p>책은 내 클라우드의 담벼락 전용 폴더에 보관돼요.<br>로그인하면 어느 기기에서든 같은 책장이 보여요.</p><div class="signs">${providers().map(([k, pv]) => `<button class="btn" data-sign="${k}">${pv.label}로 로그인</button>`).join('')}</div></div>`;
@@ -342,7 +353,7 @@ async function addFiles(files){
       try { await libUpload(f, tmp); toast(`${f.name}: 올렸어요`); } catch (e) { toast(`${f.name}: ${errMsg(e)}`); }
       pending = pending.filter(x => x !== tmp); renderWall();
     }
-    await pubLoad(); if (gpubOn()) gpubEnrich(); return;
+    await pubLoad(); if (gpubOn() || RELAY) gpubEnrich(); return;
   }
   if (!canEdit()) return toast('이 책장에는 책을 올릴 수 없어요');
   for (const f of files){
@@ -409,6 +420,19 @@ async function getBytes(b){
   return all.buffer;
 }
 
+let editId = null;
+function askEdit(id){ const b = books.find(x => x.id === id); if (!b) return; editId = id; $('#etitle').value = b.title; $('#eauthor').value = b.author || ''; $('#emodal').classList.add('on'); $('#etitle').focus(); }
+async function saveEdit(){
+  const b = books.find(x => x.id === editId), t = $('#etitle').value.trim(), a = $('#eauthor').value.trim();
+  if (!b || !t) return toast('제목을 넣어 주세요');
+  $('#emodal').classList.remove('on');
+  const prev = gmeta[b.id] || {}; gmeta[b.id] = { ...prev, t: t.slice(0, 200), a: a.slice(0, 120), col: prev.col || b.color, edited: true };
+  b.title = gmeta[b.id].t; b.author = gmeta[b.id].a; renderWall();
+  try { const cur = await ghGet('meta.json'); let latest = {}; if (cur) try { latest = JSON.parse(decodeURIComponent(escape(atob(cur.content.replace(/\n/g, ''))))); } catch {}
+    latest[b.id] = { ...(latest[b.id] || {}), ...gmeta[b.id] }; gmeta = { ...latest, ...gmeta, [b.id]: latest[b.id] };
+    await ghPut('meta.json', txtb64(JSON.stringify(latest, null, 1)), `이름 고치기: ${t}`, cur && cur.sha); toast('고쳤어요. 다른 사람에게는 1~2분 뒤에 보여요'); }
+  catch (e) { toast(errMsg(e)); }
+}
 let delId = null;
 function askDelete(id){ const b = books.find(x => x.id === id); if (!b) return; delId = id; $('#mb').textContent = mode === 'drive' ? `「${b.title}」 파일이 ${P ? P.label : '클라우드'} 휴지통으로 가요.` : `「${b.title}」 파일과 읽던 위치가 함께 지워져요.`; $('#modal').classList.add('on'); $('#mNo').focus(); }
 async function doDelete(){
@@ -731,6 +755,7 @@ function closePanels(){ $('#toc').classList.remove('on'); $('#set').classList.re
 
 /* ---------- 이벤트 ---------- */
 $('#wall').addEventListener('click', e => {
+  const ed = e.target.closest('[data-edit]'); if (ed){ e.stopPropagation(); return askEdit(ed.dataset.edit); }
   const d = e.target.closest('[data-del]'); if (d){ e.stopPropagation(); return askDelete(d.dataset.del); }
   if (e.target.closest('#pick')) return $('#fab').click();
   const sg = e.target.closest('[data-sign]'); if (sg) return cloudSignIn(sg.dataset.sign);
@@ -776,6 +801,8 @@ $('#lbtn').onclick = () => { OD.leaveShelf(); location.reload(); };
 $('#gbtn').onclick = () => { if (P && P.pick) P.pick().catch(e => toast(errMsg(e))); };
 $('#file').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
 $('#q').oninput = e => { query = e.target.value.trim().toLowerCase(); renderWall(); };
+$('#eNo').onclick = () => $('#emodal').classList.remove('on');
+$('#eYes').onclick = saveEdit;
 $('#mNo').onclick = () => $('#modal').classList.remove('on');
 $('#mYes').onclick = doDelete;
 let dragN = 0;
@@ -1094,8 +1121,8 @@ const gpubOn = () => !!(GPUB.folderId && (GPUB.apiKey || RELAY));
 const GAPI = 'https://www.googleapis.com/drive/v3/files';
 let gmeta = {}, gpubErr = '', gpubCount = -1, gpubAll = 0, gVia = 'api';
 const coverOk = c => /^covers\/[\w-]+\.jpg$/.test(c || '') ? c : null;
+async function loadMeta(){ try { const r = await fetch('meta.json?' + Date.now(), { cache: 'no-store' }); gmeta = r.ok ? await r.json() : {}; if (!gmeta || typeof gmeta !== 'object') gmeta = {}; } catch { gmeta = {}; } }
 async function gpubList(){
-  try { const r = await fetch('meta.json?' + Date.now(), { cache: 'no-store' }); gmeta = r.ok ? await r.json() : {}; if (!gmeta || typeof gmeta !== 'object') gmeta = {}; } catch { gmeta = {}; }
   let files = [];
   const viaRelay = async () => {
     const r = await fetch(RELAY + 'list?folder=' + encodeURIComponent(GPUB.folderId));
@@ -1299,7 +1326,7 @@ async function snapFirstPage(book){
 }
 // 주인이 관리 모드로 열면: 제목·표지를 모르는 책을 읽어 표지(covers/)와 목록(meta.json)을 저장소에 정리
 async function gpubEnrich(){
-  const todo = books.filter(b => b.gd && (!gmeta[b.id] || gmeta[b.id].v !== 3));
+  const todo = books.filter(b => b.gd && (!gmeta[b.id] || gmeta[b.id].v !== 3 || (!gmeta[b.id].cover && (gmeta[b.id].tries || 0) < 3)));
   if (!todo.length) return;
   let done = 0;
   for (const b of todo){
@@ -1309,6 +1336,8 @@ async function gpubEnrich(){
       if (!buf && b.lib && b.size > BIG_BOOK && canStream()) try { buf = await openRemoteZip(libUrl(b)); } catch {}
       if (!buf){ buf = await gpubBytes(b); try { await idb.put('files', b.id, buf); } catch {} }
       const info = await openEpub(buf), d = { t: (info.title || b.title).slice(0, 200), a: (info.author || '').slice(0, 120), col: b.color, v: 3 };
+      const prev = gmeta[b.id] || {}; if (prev.edited){ d.t = prev.t; d.a = prev.a; d.edited = true; }
+      d.tries = (prev.tries || 0) + 1;
       let cb = null; try { cb = await snapFirstPage(info); } catch {}
       if (!cb && info.cover) cb = await shrinkCover(await info.file(info.cover).async('blob'));
       if (cb) try { const path = `covers/${b.id}.jpg`, cur = await ghGet(path); await ghPut(path, u8b64(await cb.arrayBuffer()), `표지 추가: ${d.t}`, cur && cur.sha); d.cover = path; coverUrls.set(b.id, URL.createObjectURL(cb)); } catch {}
@@ -1342,8 +1371,8 @@ async function pubLoad(){
   try { const r = await fetch('shelf.json?' + Date.now(), { cache: 'no-store' }); const j = r.ok ? await r.json() : [];
     books = (Array.isArray(j) ? j : []).map(fromShelf).filter(b => b.id && /^https:\/\//i.test(b.link)); }
   catch { books = []; }
-  if (gpubOn()) try { const gl = await gpubList(); gpubErr = ''; gpubCount = gl.length; books = gl.concat(books); } catch (e) { gpubErr = errMsg(e); toast(gpubErr); }
-  if (RELAY) try { books = (await libList()).concat(books); } catch {}
+  if (gpubOn()) try { await loadMeta(); const gl = await gpubList(); gpubErr = ''; gpubCount = gl.length; books = gl.concat(books); } catch (e) { gpubErr = errMsg(e); toast(gpubErr); }
+  if (RELAY) try { if (!gpubOn()) await loadMeta(); books = (await libList()).concat(books); } catch {}
   books.sort((a, b) => b.added - a.added);
   renderWall();
 }
@@ -1382,7 +1411,7 @@ async function pubRemove(b){
 function adminShow(){ $('#at').textContent = '책장 관리'; $('#atok').hidden = false; $('#aOk').hidden = false; $('#atok').value = ''; $('#adesc').textContent = PUB.owner ? '지금 관리 중이에요. 이 기기에서 관리를 끝내려면 「관리 끝내기」를 눌러요.' : 'GitHub에서 만든 이 저장소 전용 토큰을 넣으면, 이 기기에서 책을 붙이고 뗄 수 있어요. 토큰은 이 기기에만 저장돼요.'; $('#aOut').hidden = !PUB.owner; $('#amodal').classList.add('on'); }
 async function pubInit(){
   mode = 'public'; setStatus(); await pubLoad();
-  if (await pubCheckOwner()){ setStatus(); renderWall(); if (gpubOn()) gpubEnrich(); }
+  if (await pubCheckOwner()){ setStatus(); renderWall(); if (gpubOn() || RELAY) gpubEnrich(); }
   const h = location.hash;
   if (h === '#admin'){ history.replaceState(null, '', location.pathname); adminShow(); }
   const m = h.match(/^#b=([\w-]+)$/); if (m && books.some(b => b.id === m[1])) openBook(m[1]);
@@ -1392,7 +1421,7 @@ document.addEventListener('contextmenu', e => { if (mode === 'public' && !PUB.ow
 document.addEventListener('dragstart', e => { if (mode === 'public' && !PUB.owner && e.target && /^(IMG|VIDEO)$/.test(e.target.nodeName || '')) e.preventDefault(); });
 
 /* ---------- 시작 ---------- */
-const APP_VER = 'v2.3 · 12/1';
+const APP_VER = 'v2.4 · 12/1';
 $('#ver').textContent = APP_VER;
 const use = n => (window.claude && typeof window.claude.use === 'function') ? Promise.resolve(window.claude.use(n)).catch(() => null) : Promise.resolve(null);
 async function loadLocal(){
