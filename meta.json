@@ -173,13 +173,20 @@
   "tries": 1,
   "cover": "covers/ra8xqcf.jpg"
  },
+ "r1oq66l3": {
+  "t": "나의 배움누리집(2학기)",
+  "a": "전은지",
+  "col": "#ffd6e0",
+  "v": 3,
+  "tries": 1,
+  "cover": "covers/r1oq66l3.jpg"
+ },
  "r1i342xd": {
-  "t": "나의 배움누리집",
-  "a": "이원준",
+  "t": "마이 배움누리집",
+  "a": "원준 Lee",
   "col": "#ffd8b8",
   "v": 3,
   "tries": 1,
-  "cover": "covers/r1i342xd.jpg",
-  "edited": true
+  "cover": "covers/r1i342xd.jpg"
  }
 }
