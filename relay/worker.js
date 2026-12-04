@@ -90,7 +90,7 @@ export default {
       'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
       'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
       'Access-Control-Allow-Headers': 'X-GH-Token, Content-Type, Range',
-      'Access-Control-Expose-Headers': 'X-Relay-Cache, Content-Range, Content-Length, Accept-Ranges',
+      'Access-Control-Expose-Headers': 'X-Relay-Cache, Content-Range, Content-Length, Accept-Ranges, X-Key, X-Src-Length',
       'Vary': 'Origin',
     };
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors });
@@ -149,6 +149,27 @@ export default {
     const ref = request.headers.get('Referer') || '';
     const fromSite = ALLOWED_ORIGINS.includes(origin) || ALLOWED_ORIGINS.some(o => ref.startsWith(o + '/'));
     if (!fromSite) return new Response('이 책은 「애플 전자책 결과물 모음집」 담벼락에서만 읽을 수 있어요.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+
+    // 주인만: 링크의 파일을 그대로 흘려보내 줌 → 브라우저가 20MB씩 나눠 보관함에 올림 (서버 메모리·CPU를 거의 안 씀)
+    if (url.pathname === '/lib/fetch') {
+      try {
+        if (!env || !env.LIB) return json({ error: 'LIB not bound' }, 400);
+        if (!(await isOwner(request))) return json({ error: 'owner only' }, 403);
+        let src; try { src = new URL(q.get('url') || ''); } catch { return json({ error: '링크가 올바르지 않아요' }, 400); }
+        if (src.protocol !== 'https:') return json({ error: 'https 링크만 돼요' }, 400);
+        const r = await fetch(src.href, { headers: { 'User-Agent': 'Mozilla/5.0 (epub-wall)' }, redirect: 'follow' });
+        if (!r.ok) return json({ error: `링크에서 파일을 받지 못했어요 (${r.status}) — 링크가 만료됐을 수 있어요. 패들렛에서 링크를 새로 복사해 주세요` }, 502);
+        let name = '';
+        const cd = r.headers.get('Content-Disposition') || ''; const m = /filename\*=UTF-8''([^;]+)/i.exec(cd) || /filename="?([^";]+)"?/i.exec(cd);
+        try { name = m ? decodeURIComponent(m[1]) : decodeURIComponent(src.pathname.split('/').pop() || ''); } catch {}
+        name = name.replace(/[\\/]/g, '_').replace(/^\.+/, '').replace(/\.epub$/i, '').slice(-180) || ('book-' + Date.now());
+        let key = name + '.epub';
+        for (let n = 2; await env.LIB.head(key); n++) key = `${name}-${n}.epub`;
+        const h = new Headers(cors); h.set('Content-Type', 'application/octet-stream'); h.set('Cache-Control', 'no-store');
+        h.set('X-Key', encodeURIComponent(key)); h.set('X-Src-Length', r.headers.get('Content-Length') || '');
+        return new Response(r.body, { headers: h });
+      } catch (e) { return json({ error: String(e && e.message || e) }, 502); }
+    }
 
     try {
       if (url.pathname === '/list') {
