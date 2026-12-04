@@ -126,9 +126,10 @@ button{font:inherit;cursor:pointer}
     <button id="sbtn" class="chip gbtn" hidden>보기 링크</button>
     <button id="lbtn" class="chip gbtn" hidden>내 책장으로</button>
     <button id="ubtn" class="chip gbtn">링크로 열기</button>
+    <button id="kbtn" class="chip gbtn" hidden>🔗 링크로 올리기</button>
     <span id="status" class="chip">불러오는 중…</span>
     <span id="used" class="chip" title="올린 책 전체 용량 / 무료 저장공간 10GB" hidden></span>
-    <span id="ver" class="chip" title="담벼락 버전 — 새로 고친 뒤 이 숫자가 바뀌면 최신이에요">v2.7</span>
+    <span id="ver" class="chip" title="담벼락 버전 — 새로 고친 뒤 이 숫자가 바뀌면 최신이에요">v2.8</span>
   </div>
 </header>
 <main id="wall" class="wall" aria-live="polite"></main>
@@ -151,7 +152,7 @@ button{font:inherit;cursor:pointer}
 <div id="umodal" class="modal"><div class="box" role="dialog" aria-modal="true" aria-labelledby="ut">
   <h3 id="ut">링크로 책 열기</h3>
   <p id="udesc" style="margin:0 0 10px;color:var(--mute)"></p>
-  <input id="ulink" class="search" style="width:100%;border:1px solid var(--mute)" placeholder="https://…epub" aria-label="EPUB 링크">
+  <textarea id="ulink" class="search" rows="3" style="width:100%;height:auto;min-height:44px;border:1px solid var(--mute);padding:10px 14px;border-radius:14px;resize:vertical;font:inherit" placeholder="https://…epub" aria-label="EPUB 링크"></textarea>
   <div class="acts" style="flex-wrap:wrap"><button class="ghost" id="uClose">닫기</button><button class="ghost" id="uCopy">보여 줄 주소 복사</button><button class="danger" id="uOpen" style="background:#2f4bd8">열기</button></div>
 </div></div>
 
@@ -338,6 +339,7 @@ function renderWall(){
   $('#fab').hidden = !canEdit();
   $('#gbtn').hidden = !(mode === 'drive' && P && P.pick);
   $('#ubtn').hidden = mode === 'public' && !PUB.owner;
+  $('#kbtn').hidden = !(mode === 'public' && PUB.owner && RELAY);
   $('#ubtn').textContent = mode === 'public' ? (PUB.owner && RELAY ? '+ 책 올리기' : gpubOn() ? '드라이브 폴더 열기' : '링크로 붙이기') : '링크로 열기';
   $('#sbtn').hidden = !(mode === 'drive' && P === OD && !P.readOnly);
   $('#lbtn').hidden = !(typeof OD !== 'undefined' && OD.readOnly && mode !== 'local');
@@ -829,7 +831,26 @@ $('#sAct').onclick = async () => {
   if (sMode === 'paste'){ try { shareShow(await OD.shareLink($('#slink').value.trim())); } catch (e) { toast(errMsg(e)); } return; }
   try { await navigator.clipboard.writeText($('#slink').value); toast('주소를 복사했어요'); } catch { $('#slink').select(); toast('주소를 길게 눌러 복사해 주세요'); }
 };
-$('#ubtn').onclick = () => {
+let linkImport = false;
+$('#kbtn').onclick = () => {
+  linkImport = true; $('#ut').textContent = '링크로 책 올리기';
+  $('#udesc').textContent = '패들렛 같은 곳의 EPUB 파일 링크를 붙여 넣으면, 그 파일을 책 보관함으로 옮겨 담아요. 여러 권이면 한 줄에 하나씩 넣어요.';
+  $('#uOpen').textContent = '보관함에 올리기'; $('#uCopy').hidden = true;
+  $('#ulink').value = ''; $('#umodal').classList.add('on'); $('#ulink').focus();
+};
+async function libImport(text){
+  const urls = String(text || '').split(/\s+/).map(x => x.trim()).filter(x => /^https:\/\//i.test(x));
+  if (!urls.length) return toast('https:// 로 시작하는 링크를 넣어 주세요');
+  for (const u of urls){
+    let nm = '링크의 책'; try { nm = decodeURIComponent(new URL(u).pathname.split('/').pop()) || nm; } catch {}
+    const tmp = { name: nm, step: '링크에서 받아 보관함에 담는 중…' }; pending.push(tmp); renderWall();
+    try { const r = await relayCall('POST', `lib/import?url=${encodeURIComponent(u)}`); toast(`올렸어요 (${fmtSize(r.size)}) · 이름은 ✎로 고칠 수 있어요`); }
+    catch (e) { toast(errMsg(e)); }
+    pending = pending.filter(x => x !== tmp); renderWall();
+  }
+  await pubLoad(); gpubEnrich();
+}
+$('#ubtn').onclick = () => { linkImport = false;
   if (mode === 'public' && PUB.owner && RELAY){ $('#file').click(); return; }
   if (mode === 'public' && gpubOn()){ window.open('https://drive.google.com/drive/folders/' + GPUB.folderId, '_blank', 'noopener'); return; }
   const pub = mode === 'public';
@@ -839,7 +860,7 @@ $('#ubtn').onclick = () => {
   $('#ulink').value = ''; $('#umodal').classList.add('on'); $('#ulink').focus();
 };
 $('#uClose').onclick = () => $('#umodal').classList.remove('on');
-$('#uOpen').onclick = () => { const v = $('#ulink').value; $('#umodal').classList.remove('on'); if (mode === 'public') pubAdd(v); else openLink(v); };
+$('#uOpen').onclick = () => { const v = $('#ulink').value; $('#umodal').classList.remove('on'); if (linkImport){ linkImport = false; return libImport(v); } if (mode === 'public') pubAdd(v); else openLink(v); };
 $('#uCopy').onclick = async () => { const v = $('#ulink').value.trim(); if (!/^https:\/\//i.test(v)) return toast('https:// 로 시작하는 링크를 넣어 주세요'); const addr = location.origin + location.pathname + '#book=' + encodeURIComponent(v); try { await navigator.clipboard.writeText(addr); toast('보여 줄 주소를 복사했어요'); } catch { $('#ulink').value = addr; $('#ulink').select(); toast('주소를 길게 눌러 복사해 주세요'); } };
 $('#aClose').onclick = () => $('#amodal').classList.remove('on');
 $('#aOut').onclick = () => { ls.set('ew:ghtok', null); PUB.token = null; PUB.owner = false; $('#amodal').classList.remove('on'); setStatus(); renderWall(); toast('이 기기에서 관리를 끝냈어요'); };
@@ -1526,7 +1547,7 @@ document.addEventListener('contextmenu', e => { if (mode === 'public' && !PUB.ow
 document.addEventListener('dragstart', e => { if (mode === 'public' && !PUB.owner && e.target && /^(IMG|VIDEO)$/.test(e.target.nodeName || '')) e.preventDefault(); });
 
 /* ---------- 시작 ---------- */
-const APP_VER = 'v2.7 · 12/1';
+const APP_VER = 'v2.8 · 12/4';
 $('#ver').textContent = APP_VER;
 const use = n => (window.claude && typeof window.claude.use === 'function') ? Promise.resolve(window.claude.use(n)).catch(() => null) : Promise.resolve(null);
 async function loadLocal(){

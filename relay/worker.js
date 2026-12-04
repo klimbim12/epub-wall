@@ -75,6 +75,26 @@ export default {
       try {
         if (!env || !env.LIB) return json({ error: 'LIB not bound' }, 400);
         if (!(await isOwner(request))) return json({ error: 'owner only' }, 403);
+        // 링크로 올리기: 패들렛 등 EPUB 파일 주소를 서버가 직접 받아 보관함에 담음
+        if (request.method === 'POST' && url.pathname === '/lib/import') {
+          let src; try { src = new URL(q.get('url') || ''); } catch { return json({ error: '링크가 올바르지 않아요' }, 400); }
+          if (src.protocol !== 'https:') return json({ error: 'https 링크만 돼요' }, 400);
+          const r = await fetch(src.href, { headers: { 'User-Agent': 'Mozilla/5.0 (epub-wall)' }, redirect: 'follow' });
+          if (!r.ok) return json({ error: `링크에서 파일을 받지 못했어요 (${r.status}) — 링크가 만료됐을 수 있어요` }, 502);
+          let name = (q.get('name') || '').trim();
+          if (!name) { const cd = r.headers.get('Content-Disposition') || ''; const m = /filename\*=UTF-8''([^;]+)/i.exec(cd) || /filename="?([^";]+)"?/i.exec(cd); try { name = m ? decodeURIComponent(m[1]) : decodeURIComponent(src.pathname.split('/').pop() || ''); } catch { name = ''; } }
+          name = name.replace(/[\\/]/g, '_').replace(/^\.+/, '').replace(/\.epub$/i, '').slice(-180) || ('book-' + Date.now());
+          let key = name + '.epub';
+          for (let n = 2; await env.LIB.head(key); n++) key = `${name}-${n}.epub`;
+          const len = Number(r.headers.get('Content-Length')) || 0;
+          if (len) await env.LIB.put(key, r.body.pipeThrough(new FixedLengthStream(len)), { httpMetadata: { contentType: 'application/epub+zip' } });
+          else { const buf = await r.arrayBuffer(); await env.LIB.put(key, buf, { httpMetadata: { contentType: 'application/epub+zip' } }); }
+          const head = await env.LIB.get(key, { range: { offset: 0, length: 4 } });
+          const sig = head ? new Uint8Array(await head.arrayBuffer()) : new Uint8Array();
+          if (!(sig[0] === 0x50 && sig[1] === 0x4b)) { await env.LIB.delete(key); return json({ error: '받은 파일이 EPUB이 아니에요 — 링크가 만료됐거나 로그인이 필요한 링크일 수 있어요' }, 415); }
+          const o = await env.LIB.head(key);
+          return json({ key, size: o ? o.size : len });
+        }
         const key = q.get('key') || '';
         if (!safeKey(key)) return json({ error: 'bad name' }, 400);
         if (request.method === 'POST' && url.pathname === '/lib/upload/start') {
