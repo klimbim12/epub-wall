@@ -56,6 +56,33 @@ async function fetchDriveFile(id) {
   return r;
 }
 
+async function streamToLib(env, key, body) {
+  const PART = 10 * 1024 * 1024, meta = { httpMetadata: { contentType: 'application/epub+zip' } };
+  const reader = body.getReader();
+  let buf = [], have = 0, mp = null, n = 0, parts = [], done = false;
+  const send = async (chunks, size) => {
+    const { readable, writable } = new FixedLengthStream(size), w = writable.getWriter();
+    const up = mp.uploadPart(++n, readable);
+    for (const c of chunks) await w.write(c);
+    await w.close(); const p = await up; parts.push({ partNumber: p.partNumber, etag: p.etag });
+  };
+  try {
+    while (!done) {
+      const r = await reader.read();
+      if (r.done) done = true; else if (r.value && r.value.byteLength) { buf.push(r.value); have += r.value.byteLength; }
+      while (have >= PART) { // 정확히 PART 크기만큼 떼어 보냄
+        const take = [], left = []; let need = PART;
+        for (const c of buf) { if (need <= 0) { left.push(c); continue; } if (c.byteLength <= need) { take.push(c); need -= c.byteLength; } else { take.push(c.subarray(0, need)); left.push(c.subarray(need)); need = 0; } }
+        if (!mp) mp = await env.LIB.createMultipartUpload(key, meta);
+        await send(take, PART); buf = left; have -= PART;
+      }
+    }
+    if (!mp) { const all = new Uint8Array(have); let o = 0; for (const c of buf) { all.set(c, o); o += c.byteLength; } await env.LIB.put(key, all, meta); return; }
+    if (have) await send(buf, have);
+    await mp.complete(parts);
+  } catch (e) { if (mp) try { await mp.abort(); } catch {} throw e; }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get('Origin') || '';
@@ -86,9 +113,8 @@ export default {
           name = name.replace(/[\\/]/g, '_').replace(/^\.+/, '').replace(/\.epub$/i, '').slice(-180) || ('book-' + Date.now());
           let key = name + '.epub';
           for (let n = 2; await env.LIB.head(key); n++) key = `${name}-${n}.epub`;
-          const len = Number(r.headers.get('Content-Length')) || 0;
-          if (len) await env.LIB.put(key, r.body.pipeThrough(new FixedLengthStream(len)), { httpMetadata: { contentType: 'application/epub+zip' } });
-          else { const buf = await r.arrayBuffer(); await env.LIB.put(key, buf, { httpMetadata: { contentType: 'application/epub+zip' } }); }
+          // 크기를 모르는 링크도 있으니, 10MB씩 나눠 보관함에 흘려 넣음 (메모리에 통째로 담지 않음)
+          await streamToLib(env, key, r.body);
           const head = await env.LIB.get(key, { range: { offset: 0, length: 4 } });
           const sig = head ? new Uint8Array(await head.arrayBuffer()) : new Uint8Array();
           if (!(sig[0] === 0x50 && sig[1] === 0x4b)) { await env.LIB.delete(key); return json({ error: '받은 파일이 EPUB이 아니에요 — 링크가 만료됐거나 로그인이 필요한 링크일 수 있어요' }, 415); }
