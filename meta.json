@@ -190,9 +190,10 @@
   "cover": "covers/r1i342xd.jpg"
  },
  "rxq1iyg": {
-  "t": "나의 배움누리집",
+  "t": "나의 배움누리집(2학기)",
   "a": "전시영",
   "col": "#ffd8b8",
-  "edited": true
+  "v": 3,
+  "tries": 1
  }
 }
