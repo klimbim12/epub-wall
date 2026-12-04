@@ -174,11 +174,12 @@
   "cover": "covers/ra8xqcf.jpg"
  },
  "r1i342xd": {
-  "t": "마이 배움누리집",
-  "a": "원준 Lee",
+  "t": "나의 배움누리집",
+  "a": "이원준",
   "col": "#ffd8b8",
   "v": 3,
   "tries": 1,
-  "cover": "covers/r1i342xd.jpg"
+  "cover": "covers/r1i342xd.jpg",
+  "edited": true
  }
 }
